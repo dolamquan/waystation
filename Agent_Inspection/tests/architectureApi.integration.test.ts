@@ -51,6 +51,20 @@ describe('architecture HTTP and agent tools', () => {
     expect(undone.data.document.title).toBe('Agent workflow');
     expect((await call('POST', `/api/architectures/${id}`, { expectedRevision: 2, operations: [{ type: 'remove_node', id: 'builder' }] })).status).toBe(400);
   });
+  it('deletes a workflow only at its current revision and only when no run is active', async () => {
+    const created = await call('POST', '/api/architectures', { project: PROJECT });
+    const doomed = created.data.document.id as string;
+    expect((await call('POST', `/api/architectures/${doomed}/delete`, { expectedRevision: 99 })).status).toBe(400);
+    const busy = vi.spyOn(tower.library.agentRuns, 'hasActiveWork').mockReturnValueOnce(true);
+    const blocked = await call('POST', `/api/architectures/${doomed}/delete`, { expectedRevision: 1 });
+    expect(blocked.status).toBe(400); expect(JSON.stringify(blocked.data)).toMatch(/run in progress/);
+    busy.mockRestore();
+    const deleted = await call('POST', `/api/architectures/${doomed}/delete`, { expectedRevision: 1 });
+    expect(deleted.status).toBe(200); expect(deleted.data.deleted).toBe(doomed);
+    expect((await call('GET', `/api/architectures/${doomed}`)).status).toBe(400);
+    expect((await call('GET', '/api/architectures')).data.documents.map((d: { id: string }) => d.id)).not.toContain(doomed);
+    expect((await call('POST', `/api/architectures/${doomed}/delete`, { expectedRevision: 1 })).status).toBe(400);
+  });
   it('routes chat through managed launch, keeps the graph instructions, and reuses the conversation', async () => {
     const agent = makeAgent({ id: 'managed:architect-chat', tier: 'A', cwd: PROJECT, status: 'idle' });
     const launch = vi.spyOn(tower, 'launch').mockImplementation(raw => { tower.registry.upsert('architecture-test', agent); return agent; });
@@ -64,6 +78,11 @@ describe('architecture HTTP and agent tools', () => {
       const started = await call('POST', `/api/architectures/${id}/chat`, { text: 'Add a reviewer', vendor: 'claude', model: 'claude-sonnet-5-5', selection: 'builder' });
       expect(started.status).toBe(200); expect(started.data.agentId).toBe(agent.id);
       expect(launch.mock.calls[0][0]).toMatchObject({ vendor: 'claude', model: 'claude-sonnet-5-5', cwd: expect.any(String), toolPolicy: 'review-tools', intercept: true, appendSystemPrompt: expect.stringContaining(`workflow id is ${id}`) });
+      // The restrained architect still needs the workflow tools; its bridge token must reach this project's graph.
+      const trusted = launch.mock.calls[0][1]!;
+      expect(trusted.mcpServers?.waystation).toBeDefined();
+      const architectToken = trusted.env![AUTOMATION_TOKEN_ENV];
+      expect((await tool('get_architecture', { id }, architectToken)).structuredContent.document.id).toBe(id);
       expect((await call('GET', `/api/architectures/${id}`)).data.agentId).toBe(agent.id);
       expect((await call('POST', `/api/architectures/${id}/chat`, { text: 'Explain the handoff', vendor: 'claude' })).status).toBe(200);
       expect(launch).toHaveBeenCalledTimes(1); expect(instruct).toHaveBeenCalledWith(agent.id, expect.stringContaining('Explain the handoff'));
@@ -149,6 +168,14 @@ describe('architecture HTTP and agent tools', () => {
       const replacement = (await call('POST', `/api/agent-triggers/${t.id}/key`, {})).data;
       expect(replacement.token).not.toBe(key.token); expect((await hook(key.token)).status).toBe(401);
       expect(JSON.stringify((await call('GET', `/api/agent-deployments/${deployment.id}`)).data)).not.toContain(replacement.token);
+      const waited = await hook(replacement.token, `${replacement.path}?wait=10`);
+      expect(waited.status).toBe(200); expect(waited.data).toMatchObject({ status: 'succeeded', output: 'Research complete.' });
+      expect((await hook(replacement.token, `${replacement.path}?wait=999`)).status).toBe(400);
+      const bot = (await call('POST', `/api/agent-deployments/${deployment.id}/triggers`, { kind: 'telegram', name: 'Phone', allowFrom: ['123456789'] })).data.trigger;
+      expect((await call('POST', `/api/agent-deployments/${deployment.id}/triggers/${bot.id}`, { enabled: true })).status).toBe(400);
+      const botToken = '123456789:AAHfakeTelegramTokenForIntegrationTests_x';
+      expect((await call('POST', `/api/agent-triggers/${bot.id}/credentials`, { token: botToken })).data.trigger.hasToken).toBe(true);
+      expect(JSON.stringify((await call('GET', `/api/agent-deployments/${deployment.id}`)).data)).not.toContain(botToken);
       const connection = await call('POST', '/api/agent-service-connections', { project: PROJECT, name: 'Tavily', kind: 'tavily', secret: 'tvly-api-hidden' }); expect(connection.status).toBe(200); expect(JSON.stringify(connection.data)).not.toContain('tvly-api-hidden');
       expect((await call('POST', '/api/agent-service-connections', { project: PROJECT, name: 'Tavily', kind: 'tavily', secret: 'private', endpoint: 'https://attacker.example/search' })).status).toBe(400);
       await call('POST', `/api/agent-deployments/${deployment.id}/status`, { status: 'paused' }); expect((await call('POST', `/api/agent-deployments/${deployment.id}/runs`, { text: 'Blocked' })).status).toBe(400);

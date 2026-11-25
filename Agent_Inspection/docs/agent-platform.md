@@ -55,9 +55,33 @@ Connection secrets are write-only and resolved by the daemon. Graphs, capability
 
 ## Triggers, traces and artifacts
 
-The deployment **Triggers** tab supports scheduled intervals and authenticated webhooks. New triggers start disabled and run a saved task. Enable them explicitly. Webhooks ignore request-body task overrides; the token grants only invocation of that trigger's configured task. **Create webhook token** displays a token once. Send it in `Authorization: Bearer …` to the displayed `/agent/agent-platform/:id/invoke` path. Replacing it revokes the old token; only a hash is retained. Responses contain the submitted run id/status, not conversation history or secrets. The existing server host/origin and local/private-network boundaries still apply. This feature does not expose a public internet endpoint.
+The deployment **Triggers** tab supports scheduled intervals and authenticated webhooks. New triggers start disabled and run a saved task. Enable them explicitly. Webhooks ignore request-body task overrides; the token grants only invocation of that trigger's configured task. **Create webhook token** displays a token once. Send it in `Authorization: Bearer …` to the displayed `/agent/agent-platform/:id/invoke` path. Replacing it revokes the old token; only a hash is retained. Responses contain the submitted run id/status, not conversation history or secrets. Add `?wait=60` (up to 120 seconds) to hold the request until the run finishes: the response then also contains the agent's `output` (or its `error`), so a local script can use the webhook as an API endpoint. The existing server host/origin and local/private-network boundaries still apply. This feature does not expose a public internet endpoint.
 
-All these triggers use the same queue as chat and explicit API work. An interval/webhook trigger refuses overlapping work from its own previous invocation. Configure intervals in minutes. There is no automatic retry of failed external actions: retry is explicit because tools, file writes and webhooks can have side effects.
+| Trigger | Starts when | Task |
+| --- | --- | --- |
+| Scheduled interval | Every N minutes | The saved task |
+| Webhook | An authenticated `POST` | The saved task |
+| Workspace event | A new git commit in the project, a coding agent in the project finishes a turn, or the overnight loop finishes. Checked every 15 seconds; the first check after a restart only records a baseline. | The saved task plus a description of what happened, labelled as data |
+| Telegram bot | An allowed chat messages the bot | The message; the reply goes back to the chat |
+| Slack bot | An allowed channel or user DMs or @mentions the bot | The message; the reply goes to the DM or the thread |
+
+**Workspace events.** Turns by coding sessions that agent runs started are ignored, so an agent cannot re-trigger itself. If the previous run from the trigger is still going, the event is skipped and shown as the trigger's last error.
+
+**Telegram and Slack.** Both connect outward from this machine (Telegram long polling, Slack Socket Mode), so they work without a public URL. Create the trigger, then **Connect the bot**: a Telegram token from @BotFather, or a Slack bot token (`xoxb-`, scopes `chat:write`, `app_mentions:read`, `im:history`; events `app_mention`, `message.im`) plus an app-level token (`xapp-`, scope `connections:write`). Tokens are write-only and stay in the local secret store. Only **allowed senders** reach the agent: Telegram chat ids, or Slack channel (`C…`, `D…`) and user (`U…`) ids. Anyone else gets a reply naming the id to add, and nothing runs. Each chat (or Slack thread) keeps its own persistent conversation, visible in the deployment's **Chat** tab. Approvals pause the reply and the bot says so; the answer follows once you decide in Waystation.
+
+All these triggers use the same queue as chat and explicit API work. An interval, webhook or event trigger refuses overlapping work from its own previous invocation. Configure intervals in minutes. There is no automatic retry of failed external actions: retry is explicit because tools, file writes and webhooks can have side effects.
+
+### Call agents from your coding sessions (MCP)
+
+Coding agents connected to the Waystation MCP server (Claude Code, Codex, Copilot, and the sessions Waystation launches) can hand work to the agents you deployed, in the same project:
+
+| Tool | Behavior |
+| --- | --- |
+| `list_agents` | Deployed agents in the caller's project: name, `deploymentId`, role, release stage, model, active/paused. One entry per agent: its production version, or its newest candidate when none is in production. Retired versions run only when named by exact `deploymentId`. |
+| `run_agent` | Submits `{ agent, task, waitSeconds? }`. `agent` is a name from `list_agents` or an exact `deploymentId` (to target a candidate version). Waits up to `waitSeconds` (default 20, max 25) and returns the output, or the `runId` if the run is still going. |
+| `get_agent_run` | Reports a run started this way; pass `waitSeconds` to wait for completion. |
+
+For example, in Claude Code: *"Ask my Security reviewer agent to review the diff in src/auth."* The run uses the deployment's saved role, tools, budgets and approvals, appears in **Agent activity** with source **MCP**, and stops at approvals for you to decide in Waystation (the tool reports `waiting_approval` instead of blocking). Paused deployments refuse new work. Agents in other projects, and runs not started from a deployment, are not visible. Agents running inside a deployment see only their attached tools, so a deployed agent cannot start other deployments through this bridge.
 
 Run details show deployment version, source, elapsed time, usage, events, errors and approvals. Trace events are appended separately from the bounded recent-event preview. **Download trace** exports the complete available event trail. **Download artifact** reads the recorded output file through the project path resolver; files outside the project or missing files are refused. Token usage is reported; this version does not invent cost estimates for models without a configured price.
 

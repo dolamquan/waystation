@@ -39,10 +39,21 @@ export interface AgentDeployment extends DeploymentSummary { definition: Archite
 export interface ConversationMessage { id: string; role: 'user' | 'assistant'; text: string; ts: number; runId: string; replyToRunId?: string }
 export interface AgentConversationRecord { id: string; deploymentId: string; project: string; title: string; createdAt: number; updatedAt: number; messages: ConversationMessage[] }
 /** `follow: 'production'` (default for new triggers) runs whichever version is in production; `pinned` always runs `deploymentId`. */
-export interface AgentTrigger { id: string; deploymentId: string; name: string; kind: 'interval' | 'webhook'; text: string; enabled: boolean; follow?: 'production' | 'pinned'; intervalMinutes?: number; nextAt?: number; lastRunId?: string; lastError?: string; createdAt: number; hasToken?: boolean }
+export const TRIGGER_KINDS = ['interval', 'webhook', 'event', 'telegram', 'slack'] as const;
+export type TriggerKind = typeof TRIGGER_KINDS[number];
+/** Chat triggers take each task from an incoming message and reply in the same chat. */
+export const CHAT_TRIGGER_KINDS: readonly TriggerKind[] = ['telegram', 'slack'];
+export const TRIGGER_EVENTS = ['git_commit', 'agent_finished', 'overnight_finished'] as const;
+export type TriggerEvent = typeof TRIGGER_EVENTS[number];
+export const TRIGGER_EVENT_LABEL: Record<TriggerEvent, string> = { git_commit: 'New git commit in this project', agent_finished: 'A coding agent in this project finished a turn', overnight_finished: 'The overnight loop finished' };
+/**
+ * `hasToken`: a webhook token, or chat bot credentials, are stored (write-only). `allowFrom`: chat ids (Telegram) or
+ * channel/user ids (Slack) that may message the agent; every other sender is refused.
+ */
+export interface AgentTrigger { id: string; deploymentId: string; name: string; kind: TriggerKind; text: string; enabled: boolean; follow?: 'production' | 'pinned'; intervalMinutes?: number; nextAt?: number; event?: TriggerEvent; allowFrom?: string[]; lastRunId?: string; lastError?: string; lastFiredAt?: number; createdAt: number; hasToken?: boolean }
 export interface RunExecution {
   environment: AgentEnvironment; history: { role: 'user' | 'assistant'; content: string }[];
-  deploymentId: string; deploymentVersion: number; conversationId?: string; source: 'chat' | 'api' | 'interval' | 'webhook' | 'experiment';
+  deploymentId: string; deploymentVersion: number; conversationId?: string; source: 'chat' | 'api' | 'interval' | 'webhook' | 'event' | 'mcp' | 'experiment';
   experimentId?: string; evaluationScope?: string; skipDelivery?: boolean;
 }
 export interface AgentPlatformState { environments: AgentEnvironment[]; deployments: DeploymentSummary[]; capabilities: AgentCapability[]; connections: ServiceConnection[] }

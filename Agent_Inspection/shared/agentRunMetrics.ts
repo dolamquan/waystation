@@ -5,7 +5,7 @@ export const METRICS_RANGES: Record<MetricsRange, { label: string; ms: number; b
   '7d': { label: 'Last 7 days', ms: 7 * 86_400_000, bucketMs: 6 * 3_600_000 },
   '30d': { label: 'Last 30 days', ms: 30 * 86_400_000, bucketMs: 86_400_000 },
 };
-export const METRICS_SOURCES = ['chat', 'api', 'interval', 'webhook', 'experiment'] as const;
+export const METRICS_SOURCES = ['chat', 'api', 'interval', 'webhook', 'event', 'mcp', 'experiment'] as const;
 
 /** Rates are 0..1, or null when there is nothing to divide by. Latencies are milliseconds. Cost is an estimate in USD. */
 export interface RunTotals {

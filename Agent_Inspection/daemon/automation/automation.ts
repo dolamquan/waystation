@@ -14,6 +14,7 @@ import { ArchitectureStore } from '../architecture/store.ts';
 import { SketchStore } from '../sketch/sketchStore.ts';
 import { sketchForAgents, planningBrief, SKETCH_LIBRARY } from '../../shared/sketch.ts';
 import { WAYSTATION_TOOLS } from './tools.ts';
+import type { AgentInvoker } from './agentInvoke.ts';
 import type { Agent } from '../domain/types.ts';
 import type { ConsoleInfo } from '../pty/types.ts';
 import type { BrainConnection } from '../../shared/agentBrains.ts';
@@ -37,11 +38,17 @@ export class WaystationAutomation extends EventEmitter {
   private readonly runScopes = new Map<string, string>();
   runResources?: { callResource: (runId: string, actorId: string, name: string, args: Record<string, unknown>) => Promise<unknown>; toolManifest: (runId: string) => readonly ToolManifestEntry[] };
   capabilityMetadata?: (project: string) => unknown[];
+  /** Hands work to deployed Architecture agents (list_agents, run_agent, get_agent_run). */
+  agentInvoker?: AgentInvoker;
 
   constructor(private readonly store: TowerStore) { super(); this.canvas = new CanvasStore(store); this.architectures = new ArchitectureStore(store); this.sketches = new SketchStore(store); }
   setEndpoint(endpoint: string): void { this.endpoint = endpoint; this.canvas.origin = endpoint; }
+  /** Restrained agents get no automatic bridge; a caller that needs it (the workflow architect) uses attachBridge. */
   attachDefaults(launch: ManagedLaunch): ManagedLaunch {
-    if (launch.toolPolicy) return launch;
+    return launch.toolPolicy ? launch : this.attachBridge(launch);
+  }
+  /** Adds the project-scoped Waystation MCP bridge. The launch's tool policy still governs every call. */
+  attachBridge(launch: ManagedLaunch): ManagedLaunch {
     if (!this.endpoint) return launch;
     const existing = launch.mcpServers?.waystation;
     if (existing && !existing.args.includes(AUTOMATION_SCRIPT) || launch.remoteMcpServers?.waystation) throw new LibraryInputError('The MCP name "waystation" is reserved for the application bridge. Rename your custom server.');
@@ -109,7 +116,11 @@ export class WaystationAutomation extends EventEmitter {
       return tile;
     };
     const metadata = (tile: typeof tiles[number]) => { const { content: _, ...rest } = tile; return rest; };
+    const invoker = (): AgentInvoker => { if (!this.agentInvoker) throw new LibraryInputError('Deployed agents are unavailable.'); return this.agentInvoker; };
     switch (name) {
+      case 'list_agents': return invoker().list(root);
+      case 'run_agent': return invoker().run(root, args.agent, args.task, args.waitSeconds);
+      case 'get_agent_run': return invoker().status(root, args.runId, args.waitSeconds);
       case 'list_architectures': return { workflows: this.architectures.list().filter(doc => folder(doc.project)?.key === key).map(({ id, title, revision }) => ({ id, title, revision })) };
       case 'get_architecture': return { ...this.architectures.requireProject(args.id, root), capabilities: this.capabilityMetadata?.(root) ?? [], connections: this.store.loadRecords<BrainConnection>('brain_connections')
         .filter(connection => folder(connection.project)?.key === key).map(({ id, label, provider, model }) => ({ id, label, provider, model })) };

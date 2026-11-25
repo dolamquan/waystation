@@ -58,6 +58,9 @@ import { UserError } from './userError.ts';
 import { PreviewManager } from './preview/manager.ts';
 import { BrowserTiles } from './browser/browserTiles.ts';
 import { FactoryEngine, type FactoryHost } from './factory/engine.ts';
+import { EventTriggers, gitHead } from './architecture/eventTriggers.ts';
+import { ChatBridges } from './architecture/chatBridges.ts';
+import { OvernightLoop } from './overnight/overnightLoop.ts';
 
 export { UserError };
 
@@ -341,10 +344,32 @@ export class Tower {
     ];
     this.ops.start();
     this.factory.start();
+    this.startAgentTriggers();
+  }
+
+  /** Interval, event and chat triggers for deployed Architecture agents. */
+  private eventTriggers?: EventTriggers;
+  private chatBridges?: ChatBridges;
+  private startAgentTriggers(): void {
+    const platform = this.library.agentPlatform; const runs = this.library.agentRuns;
+    const overnight = new OvernightLoop({ store: this.store });
+    platform.start();
+    this.eventTriggers = new EventTriggers(platform, {
+      agents: () => this.registry.list(),
+      runAgentIds: () => new Set([...runs.launchedSessions, ...runs.list().flatMap(run => run.agentId ? [run.agentId] : [])]),
+      run: id => { try { return runs.get(id); } catch { return undefined; } },
+      overnight: () => overnight.view(),
+      head: gitHead,
+    });
+    this.eventTriggers.start();
+    this.chatBridges = new ChatBridges({ platform, getRun: id => runs.get(id) });
+    this.chatBridges.start();
   }
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
+    this.eventTriggers?.shutdown();
+    this.chatBridges?.shutdown();
     this.library.agentPlatform.shutdown();
     await this.library.agentEvaluations.shutdown();
     await this.library.agentRuns.shutdown();

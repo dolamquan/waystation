@@ -10,7 +10,7 @@ export interface RunDrill { label: string; project: string; status?: 'succeeded'
 
 const RANGE_KEY = 'waystation-activity-range';
 const POLL_MS = 30_000;
-const SOURCE_LABEL: Record<string, string> = { chat: 'Chat', api: 'API', interval: 'Schedule', webhook: 'Webhook', experiment: 'Experiment' };
+const SOURCE_LABEL: Record<string, string> = { chat: 'Chat', api: 'API', interval: 'Schedule', webhook: 'Webhook', event: 'Event', mcp: 'MCP', experiment: 'Experiment' };
 const STATUS_SERIES = [
   { key: 'succeeded', label: 'Succeeded', color: 'var(--viz-ok)' },
   { key: 'failed', label: 'Failed', color: 'var(--viz-fail)' },

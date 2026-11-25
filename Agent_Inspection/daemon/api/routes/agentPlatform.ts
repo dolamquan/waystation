@@ -3,6 +3,7 @@ import { bodyOf, headerOf, r, type Route } from './route.ts';
 import { LibraryInputError } from '../../library/types.ts';
 import { METRICS_RANGES, METRICS_SOURCES, type MetricsRange } from '../../../shared/agentRunMetrics.ts';
 import { metricsWindow } from '../../architecture/runMetrics.ts';
+import { settleRun } from '../../automation/agentInvoke.ts';
 
 const MAX_TZ_OFFSET_MIN = 14 * 60;
 
@@ -67,14 +68,29 @@ export function agentPlatformRoutes(tower: Tower): Route[] {
     r('POST', '/api/agent-deployments/:id/triggers/:trigger', ({ params, body }) => ({ trigger: platform.saveTrigger(params[0], bodyOf(body), params[1]) })),
     r('POST', '/api/agent-triggers/:id/invoke', ({ params }) => ({ run: platform.fireTrigger(params[0]) })),
     r('POST', '/api/agent-triggers/:id/key', ({ params }) => platform.webhookKey(params[0])),
+    r('POST', '/api/agent-triggers/:id/credentials', ({ params, body }) => ({ trigger: platform.saveChatCredentials(params[0], bodyOf(body)) })),
     r('GET', '/api/agent-runs/:id/trace', ({ params, req }) => ({ events: tower.library.agentRuns.trace(params[0], Number(new URL(req.url!, 'http://localhost').searchParams.get('after') ?? 0)) })),
     r('GET', '/api/agent-runs/:id/artifacts/:index', ({ params }) => tower.library.agentRuns.artifact(params[0], Number(params[1]))),
   ];
 }
 
+/** Longest a webhook caller may hold the request open waiting for the agent's answer. */
+export const MAX_WEBHOOK_WAIT_SECONDS = 120;
+
+/**
+ * POST /agent/agent-platform/:id/invoke[?wait=seconds]. Without `wait` it returns the queued run at once. With it, the
+ * response holds until the run finishes (or the wait ends) and includes the agent's output when it succeeded.
+ */
 export function agentPlatformBridgeRoutes(tower: Tower): Route[] {
-  return [r('POST', '/agent/agent-platform/:id/invoke', ({ req }) => {
-    const id = new URL(req.url!, 'http://localhost').pathname.split('/')[3];
-    return tower.library.agentPlatform.invokeWebhook(id, headerOf(req, 'authorization')?.replace(/^Bearer\s+/i, '') ?? '');
+  return [r('POST', '/agent/agent-platform/:id/invoke', async ({ req }) => {
+    const url = new URL(req.url!, 'http://localhost');
+    const id = url.pathname.split('/')[3];
+    const rawWait = url.searchParams.get('wait');
+    const wait = rawWait === null ? 0 : Number(rawWait);
+    if (!Number.isFinite(wait) || wait < 0 || wait > MAX_WEBHOOK_WAIT_SECONDS) throw new LibraryInputError(`wait must be between 0 and ${MAX_WEBHOOK_WAIT_SECONDS} seconds.`);
+    const started = tower.library.agentPlatform.invokeWebhook(id, headerOf(req, 'authorization')?.replace(/^Bearer\s+/i, '') ?? '');
+    if (!wait) return started;
+    const run = await settleRun(runId => tower.library.agentRuns.get(runId), started.runId, wait);
+    return { runId: run.id, status: run.status, ...(run.status === 'succeeded' && run.output ? { output: run.output } : {}), ...(run.error ? { error: run.error } : {}) };
   })];
 }

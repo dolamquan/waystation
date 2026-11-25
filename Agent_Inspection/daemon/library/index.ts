@@ -4,6 +4,7 @@ import { BrainConnections } from '../architecture/brains.ts';
 import { AgentResources } from '../architecture/resources.ts';
 import { AgentRuns } from '../architecture/runs.ts';
 import { AgentPlatform } from '../architecture/platform.ts';
+import { AgentInvoker } from '../automation/agentInvoke.ts';
 import { AgentSecrets } from '../architecture/secrets.ts';
 import { AgentSandboxes } from '../architecture/sandboxes.ts';
 import { AgentEvaluations } from '../architecture/evaluations.ts';
@@ -61,6 +62,7 @@ export class Library {
     this.connectors = new ConnectorBroker(deps);
     this.automation.capabilityMetadata = project => this.agentPlatform.capabilities(project).map(c => ({ id: c.id, version: c.version, name: c.name, kind: c.spec.kind, description: c.description }));
     this.automation.runResources = this.agentRuns;
+    this.automation.agentInvoker = new AgentInvoker(this.agentPlatform, this.agentRuns);
     this.notifier.on('revoke', (id: string) => this.automation.revoke(id));
   }
 

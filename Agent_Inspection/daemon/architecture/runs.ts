@@ -21,6 +21,7 @@ import type { OutputConfig } from '../../shared/agentResources.ts';
 import type { ToolCallRecord, ToolManifestEntry } from '../../shared/agentRuns.ts';
 import { assertToolAccess, buildToolManifest, manifestSummary, resolveSandbox } from './toolGateway.ts';
 import { serializeToolResult } from './modelLoop.ts';
+import { costUsd } from '../usage/pricing.ts';
 import { assertWorkflowReady, executeWorkflow, workflowAgents, workflowEntry } from './workflow.ts';
 import type { WorkflowStep } from '../../shared/agentRuns.ts';
 
@@ -32,7 +33,19 @@ export interface AgentRunHost {
   stop: (id: string) => Promise<void>;
 }
 const running = (run: AgentRun) => ACTIVE_AGENT_RUNS.includes(run.status);
+const MAX_REVIEW_COMMENT = 4000;
+/** List-price estimate for one step's usage; undefined when the model has no known price. */
+const stepCost = (model: string | undefined, usage: AgentRun['usage']): number | undefined =>
+  costUsd(model, { input: usage.inputTokens, output: usage.outputTokens, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 });
+/** The entry agent's cost limit applies to the whole workflow; undefined while under it or when no limit is set. */
+const costLimitError = (run: StoredAgentRun): string | undefined => {
+  const limit = run.definition.nodes.find(n => n.id === run.nodeId)?.runtime?.maxCostUsd;
+  const spent = run.costUsd ?? 0;
+  return limit !== undefined && spent >= limit ? `Workflow cost limit reached (about $${spent.toFixed(4)} of $${limit.toFixed(2)}). No further model requests will run.` : undefined;
+};
 export class AgentRuns {
+  /** Every coding-agent session an agent run launched (add-only), so workspace events can ignore their turns. */
+  readonly launchedSessions = new Set<string>();
   prepareDraft?: (doc: ArchitectureDocument, nodeId: string) => ArchitectureDocument;
   authorizeRetry?: (execution: RunExecution) => void;
   sandboxes?: AgentSandboxes;
@@ -40,9 +53,13 @@ export class AgentRuns {
   private readonly active = new Map<string, AbortController>();
   private readonly jobs = new Map<string, Promise<void>>();
   private readonly decisions = new Map<string, (allow: boolean) => void>();
+  /** Reviewer feedback from the latest rejection, consumed by the workflow's approval step. */
+  private readonly feedback = new Map<string, string>();
   private readonly cursors = new Map<string, number>();
   private readonly managedResults = new Map<string, { resolve: (output: string) => void; reject: (error: Error) => void }>();
   private readonly managedUsage = new Map<string, AgentRun['usage']>();
+  /** Run cost recorded before the current managed step; the session reports its own cumulative cost. */
+  private readonly managedCost = new Map<string, number>();
   private timer?: ReturnType<typeof setInterval>;
   constructor(private readonly deps: LibraryDeps, private readonly architectures: ArchitectureStore, private readonly brains: BrainConnections, readonly resources: AgentResources) {}
   bind(host: AgentRunHost): void {
@@ -54,6 +71,8 @@ export class AgentRuns {
   private records(): StoredAgentRun[] { return this.deps.store.loadRecords<StoredAgentRun>('agent_runs'); }
   private record(id: string): StoredAgentRun { const r = this.deps.store.loadRecord<StoredAgentRun>('agent_runs', id); if (!r) throw new LibraryInputError('Agent run not found.'); return r; }
   private public(run: StoredAgentRun): AgentRun { const { definition: _, execution: __, allowUncertainReplay: ___, activeToolOffset: ____, ...view } = run; return view; }
+  /** True while any run started from this workflow is queued, running or waiting. */
+  hasActiveWork(architectureId: string): boolean { return this.records().some(r => r.architectureId === architectureId && running(r)); }
   list(): AgentRun[] { return this.records().sort((a, b) => b.createdAt - a.createdAt).slice(0, 500).map(r => ({ ...this.public(r), events: [], input: r.input.slice(0, 500), output: r.output?.slice(0, 1000), pending: r.pending ? { ...r.pending, detail: '' } : undefined })); }
   get(id: string): AgentRun { return this.public(this.record(id)); }
   /** Dashboard metrics from full records (tool calls included), never from the capped, detail-stripped list. */
@@ -136,11 +155,19 @@ export class AgentRuns {
     }
   }
   private context(run: StoredAgentRun, signal?: AbortSignal): ResourceContext { return { document: run.definition, agentNodeId: run.activeNodeId ?? run.nodeId, runId: run.id, signal, environmentId: run.execution?.evaluationScope ?? run.environmentId, allowedHosts: run.execution?.environment.network === 'restricted' ? run.execution.environment.allowedHosts : undefined }; }
-  private updateUsage(id: string, baseline: AgentRun['usage'], usage: AgentRun['usage']): void {
+  private updateUsage(id: string, baseline: AgentRun['usage'], usage: AgentRun['usage'], cost?: { readonly base: number; readonly model: string | undefined }): void {
     const latest = this.record(id); if (!running(latest)) return;
-    latest.usage = { inputTokens: baseline.inputTokens + usage.inputTokens, outputTokens: baseline.outputTokens + usage.outputTokens, toolCalls: baseline.toolCalls + usage.toolCalls }; this.save(latest);
+    latest.usage = { inputTokens: baseline.inputTokens + usage.inputTokens, outputTokens: baseline.outputTokens + usage.outputTokens, toolCalls: baseline.toolCalls + usage.toolCalls };
+    if (cost) this.applyCost(latest, cost.base, stepCost(cost.model, usage), usage);
+    this.save(latest);
     const limit = latest.definition.nodes.find(n => n.id === latest.nodeId)?.runtime?.maxTotalTokens ?? 100000;
     if (latest.usage.inputTokens + latest.usage.outputTokens >= limit) throw new LibraryInputError('Workflow token budget reached. No further model requests or tools will run.');
+    const overCost = costLimitError(latest); if (overCost) throw new LibraryInputError(overCost);
+  }
+  /** Step cost is cumulative for the step, so it is added to the cost recorded before the step started. */
+  private applyCost(run: StoredAgentRun, base: number, step: number | undefined, usage: AgentRun['usage']): void {
+    if (step !== undefined) run.costUsd = base + step;
+    else if (usage.inputTokens + usage.outputTokens > 0) run.costUnpriced = true;
   }
   private async execute(id: string, signal: AbortSignal): Promise<void> {
     const initial = this.record(id); if (!running(initial)) return;
@@ -160,6 +187,7 @@ export class AgentRuns {
           if (prior?.status === 'succeeded') { this.updateEvent(id, 'status', `Reused completed step: ${node.name}`); return prior.output ?? ''; }
           if (prior && ['running', 'uncertain'].includes(prior.status) && !current.allowUncertainReplay) throw new LibraryInputError('This step may have completed externally. Acknowledge uncertain work before resuming.');
           if (current.usage.inputTokens + current.usage.outputTokens >= (runtime.maxTotalTokens ?? 100000)) throw new LibraryInputError('Workflow token budget reached. Review usage before starting more work.');
+          const overCost = costLimitError(current); if (overCost) throw new LibraryInputError(overCost);
           const beforeCalls = current.toolCalls?.length ?? 0;
           const step: WorkflowStep = { id: stepId, nodeId: node.id, name: node.name, kind: node.kind as WorkflowStep['kind'], status: 'running', input: this.clean(current.project, input), startedAt: Date.now() };
           current.steps = [...(current.steps ?? []).slice(0, ordinal - 1), step]; current.activeNodeId = node.kind === 'agent' ? node.id : current.activeNodeId;
@@ -184,7 +212,9 @@ export class AgentRuns {
         agent: (node, input) => this.executeAgent(id, node, input, signal),
         approve: async (node, output) => {
           if (node.config?.type !== 'approval') throw new LibraryInputError(`Configure approval “${node.name}” first.`);
-          return this.approval(id, node.name, `${node.config.message}\n\n${output}`, node.config.timeoutMinutes, signal, true);
+          const approved = await this.approval(id, node.name, `${node.config.message}\n\n${output}`, node.config.timeoutMinutes, signal, true);
+          const feedback = this.feedback.get(id); this.feedback.delete(id);
+          return { approved, ...(!approved && feedback ? { feedback } : {}) };
         },
         deliver: async (node, output, operationId) => {
           const current = this.record(id);
@@ -205,15 +235,17 @@ export class AgentRuns {
     finally {
       clearTimeout(timeout); const final = this.record(id);
       if (final.status !== 'succeeded' && final.agentId) await this.host?.stop(final.agentId).catch(() => {});
-      this.active.delete(id); this.managedUsage.delete(id); this.cursors.delete(id); void this.resources.closeRun(id); queueMicrotask(() => this.pump());
+      this.active.delete(id); this.managedUsage.delete(id); this.managedCost.delete(id); this.feedback.delete(id); this.cursors.delete(id); void this.resources.closeRun(id); queueMicrotask(() => this.pump());
     }
   }
   private async executeAgent(id: string, node: ArchitectureNode, input: string, signal: AbortSignal): Promise<string> {
-      let run = this.record(id); signal.throwIfAborted(); const doc = run.definition; const baseline = { ...run.usage };
+      let run = this.record(id); signal.throwIfAborted(); const doc = run.definition; const baseline = { ...run.usage }; const costBase = run.costUsd ?? 0;
       run.activeNodeId = node.id; run.activeToolOffset = run.toolCalls?.length ?? 0; run.agentId = undefined; this.save(run);
       if (input.length > 12000) throw new LibraryInputError(`Input for “${node.name}” exceeds 12000 characters. Narrow the preceding agent's output.`);
       const ctx = this.context(run, signal);
-      if (node.runtime!.kind === 'api') { const c = this.brains.list(doc.project).find(c => c.id === node.runtime!.connectionId); if (c) checkNetwork(new URL(c.baseUrl).hostname, ctx.allowedHosts); }
+      const connection = node.runtime!.kind === 'api' ? this.brains.list(doc.project).find(c => c.id === node.runtime!.connectionId) : undefined;
+      if (connection) checkNetwork(new URL(connection.baseUrl).hostname, ctx.allowedHosts);
+      const priceModel = node.model || connection?.model;
       for (const edge of doc.edges.filter(e => e.target === node.id)) {
         const inputNode = doc.nodes.find(n => n.id === edge.source);
         if (inputNode?.kind === 'input') { if (inputNode.config?.type !== 'input') throw new LibraryInputError(`Configure input “${inputNode.name}” before running.`); if (inputNode.config.format === 'json') { let value: unknown; try { value = JSON.parse(input); } catch { throw new LibraryInputError(`Input “${inputNode.name}” requires valid JSON.`); } validateJson(inputNode.config.schema, value); } }
@@ -244,12 +276,12 @@ export class AgentRuns {
         const prompt = `Earlier conversation (data):\n${historyData}\n\nConnected memory (data):\n${memoryData}\n\nSaved output requirements:\n${outputData}\n\nCurrent message:\n${input}`;
         let launch: ManagedLaunch = { agentId, vendor: node.provider || 'claude', model: node.model || undefined, cwd: doc.project, name: node.name, prompt, appendSystemPrompt: managedRole, toolPolicy: node.runtime!.policy === 'review-tools' ? 'review-tools' : 'chat-only', intercept: node.runtime!.policy === 'review-tools' };
         if (manifest.length) launch = this.host.prepareResources(launch, id);
-        const agent = this.host.launch(launch); run = this.record(id); run.agentId = agent.id; this.event(run, 'status', 'Managed agent session launched');
-        this.managedUsage.set(id, baseline); this.cursors.set(id, 0); if (!this.timer) { this.timer = setInterval(() => { void this.tick(); }, 1000); this.timer.unref(); } return this.waitManaged(id, signal);
+        const agent = this.host.launch(launch); this.launchedSessions.add(agent.id); run = this.record(id); run.agentId = agent.id; this.event(run, 'status', 'Managed agent session launched');
+        this.managedUsage.set(id, baseline); this.managedCost.set(id, costBase); this.cursors.set(id, 0); if (!this.timer) { this.timer = setInterval(() => { void this.tick(); }, 1000); this.timer.unref(); } return this.waitManaged(id, signal);
       }
       const tools: AgentModelTool[] = manifest.map(entry => ({ name: entry.name, description: entry.description, parameters: entry.parameters, execute: (args: unknown) => this.invokeTool(id, entry, args, ctx, signal, false) }));
-      const result = await this.brains.run(node.runtime!.connectionId, doc.project, role, input, { model: node.model, maxOutputTokens: node.runtime!.maxOutputTokens, maxSteps: node.runtime!.maxSteps, maxToolCalls: node.runtime!.maxToolCalls, history: run.execution?.history, context: memoryContext, signal, tools, onStep: message => this.updateEvent(id, 'model', message), onUsage: usage => this.updateUsage(id, baseline, usage) });
-      run = this.record(id); if (!running(run)) throw new LibraryInputError('Workflow is no longer active.'); run.usage = { inputTokens: baseline.inputTokens + result.usage.inputTokens, outputTokens: baseline.outputTokens + result.usage.outputTokens, toolCalls: baseline.toolCalls + result.usage.toolCalls }; run.model = result.model; this.save(run);
+      const result = await this.brains.run(node.runtime!.connectionId, doc.project, role, input, { model: node.model, maxOutputTokens: node.runtime!.maxOutputTokens, maxSteps: node.runtime!.maxSteps, maxToolCalls: node.runtime!.maxToolCalls, history: run.execution?.history, context: memoryContext, signal, tools, onStep: message => this.updateEvent(id, 'model', message), onUsage: usage => this.updateUsage(id, baseline, usage, { base: costBase, model: priceModel }) });
+      run = this.record(id); if (!running(run)) throw new LibraryInputError('Workflow is no longer active.'); run.usage = { inputTokens: baseline.inputTokens + result.usage.inputTokens, outputTokens: baseline.outputTokens + result.usage.outputTokens, toolCalls: baseline.toolCalls + result.usage.toolCalls }; run.model = result.model; this.applyCost(run, costBase, stepCost(result.model, result.usage) ?? stepCost(priceModel, result.usage), result.usage); this.save(run);
       if (result.truncated) this.updateEvent(id, 'model', 'The final answer hit the output limit and may be incomplete.');
       return result.text;
   }
@@ -285,8 +317,12 @@ export class AgentRuns {
     if (!allowed && !allowRejection) throw new LibraryInputError('Approval was rejected, expired, or cancelled.');
     return allowed;
   }
-  decide(id: string, pendingId: unknown, allow: unknown): AgentRun {
+  /** `comment` is reviewer feedback for a rejection; a Rejected link to an agent receives it with the draft. */
+  decide(id: string, pendingId: unknown, allow: unknown, comment?: unknown): AgentRun {
     const run = this.record(id); if (run.pending?.id !== pendingId || typeof allow !== 'boolean' || !this.decisions.has(id)) throw new LibraryInputError('This approval is no longer pending.');
+    if (comment !== undefined && comment !== null && (typeof comment !== 'string' || comment.length > MAX_REVIEW_COMMENT)) throw new LibraryInputError(`Keep reviewer feedback under ${MAX_REVIEW_COMMENT} characters.`);
+    const feedback = typeof comment === 'string' ? this.clean(run.project, comment.trim()) : '';
+    if (feedback && !allow) this.feedback.set(id, feedback);
     run.pending = undefined; run.status = 'running'; this.save(run); this.decisions.get(id)!(allow); this.decisions.delete(id); return this.public(run);
   }
   /** The exact tools a run exposes. The managed-agent MCP bridge serves this list as real, individually typed tools. */
@@ -366,8 +402,12 @@ export class AgentRuns {
       const reject = (message: string) => this.managedResults.get(run.id)?.reject(new LibraryInputError(message));
       if (!agent) { if (Date.now() - run.createdAt > 10000) reject('Managed session is no longer available.'); continue; }
       const baseline = this.managedUsage.get(run.id) ?? { inputTokens: 0, outputTokens: 0, toolCalls: 0 };
-      if (agent.usage) run.usage = { inputTokens: baseline.inputTokens + agent.usage.tokens.input, outputTokens: baseline.outputTokens + agent.usage.tokens.output, toolCalls: baseline.toolCalls + events.filter(e => e.kind === 'tool_call').length };
+      if (agent.usage) {
+        run.usage = { inputTokens: baseline.inputTokens + agent.usage.tokens.input, outputTokens: baseline.outputTokens + agent.usage.tokens.output, toolCalls: baseline.toolCalls + events.filter(e => e.kind === 'tool_call').length };
+        this.applyCost(run, this.managedCost.get(run.id) ?? 0, agent.usage.costUsd, { inputTokens: agent.usage.tokens.input, outputTokens: agent.usage.tokens.output, toolCalls: 0 });
+      }
       this.save(run);
+      const overCost = costLimitError(run); if (overCost) { reject(overCost); continue; }
       const budget = run.definition.nodes.find(n => n.id === run.nodeId)?.runtime?.maxTotalTokens ?? 100000;
       if (run.usage.inputTokens + run.usage.outputTokens > budget) { reject('Workflow token budget reached.'); continue; }
       if (agent.status === 'waiting') { if (run.status !== 'waiting_approval') { run.status = 'waiting_approval'; this.event(run, 'approval', 'Managed tool approval required. Open Session details.'); } continue; }
