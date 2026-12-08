@@ -22,14 +22,6 @@ Running several coding agents at once usually means juggling terminal tabs, edit
 
 Beyond observing sessions, Waystation can launch agents in real terminals on a shared canvas, run mixed-provider teams in isolated git worktrees, review agent changes before they land, and build, deploy and evaluate custom agents. Everything runs on your machine; the dashboard is served from `127.0.0.1` behind a per-run access token.
 
-<div align="center">
-<a href="video/promo/out/waystation-promo.mp4">
-  <img src="Agent_Inspection/docs/promo.gif" alt="Waystation product walkthrough" width="900" />
-</a>
-<br />
-<sub><a href="video/promo/out/waystation-promo.mp4">Watch the full-quality walkthrough</a></sub>
-</div>
-
 > [!NOTE]
 > Waystation is an early preview. It is ready to clone and try, but expect rough edges. Bug reports and feedback are welcome in [Issues](https://github.com/dolamquan/waystation/issues).
 
@@ -101,7 +93,24 @@ Optional remote access pairs a phone or second computer over Tailscale. Each dev
 
 ## Quick start
 
-### Requirements
+Waystation can be installed from the Windows installer or run from source.
+
+### Option 1: Download the installer
+
+1. Open the [latest release](https://github.com/dolamquan/waystation/releases/latest) and download `Waystation-Setup-<version>.exe`.
+2. Run the installer. It installs for the current user only, so no administrator prompt appears, and you can choose the install folder.
+3. Windows may show a SmartScreen warning because the installer is not code-signed. Select **More info**, then **Run anyway**.
+4. Waystation starts when setup finishes, and adds a Start menu entry and a desktop shortcut.
+
+The installer bundles its own Node.js runtime, so Node.js and npm are not required. You still need the agents you want to use, such as Claude Code, installed and signed in, and Git for teams and worktrees. Installed copies check for updates at startup and every six hours, download new versions in the background, and install them on the next restart. You can also check manually from **Check for updates** in the tray menu.
+
+Uninstalling Waystation from **Settings → Apps** keeps your data in `%LOCALAPPDATA%\agent-tower`. Delete that folder for a complete removal.
+
+To build the installer yourself from source, run `npm ci` and then `npm run dist:win` in `Agent_Inspection`. The installer is written to `Agent_Inspection\release\`. See the [release guide](Agent_Inspection/docs/releasing.md) for details.
+
+### Option 2: Run from source
+
+#### Requirements
 
 | Requirement | Notes |
 |---|---|
@@ -111,7 +120,7 @@ Optional remote access pairs a phone or second computer over Tailscale. Each dev
 | [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) | Installed and signed in with your own account |
 | Codex CLI, GitHub Copilot, Gemini CLI or another ACP agent | Optional; only for the providers you plan to use |
 
-### Install and run
+#### Install and run
 
 ```powershell
 git clone https://github.com/dolamquan/waystation.git
