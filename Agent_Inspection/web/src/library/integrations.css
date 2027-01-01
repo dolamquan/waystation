@@ -3,7 +3,7 @@
 .int-preset { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .int-preset p { margin: 0; color: var(--muted); font-size: 12px; flex: 1; }
 .int-preset .btn { align-self: flex-start; }
-.int-tag { font: 10px var(--mono); color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+.int-tag { font: 12px var(--font); color: var(--muted); }
 .int-switch-label { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
 .int-test { font-size: 12px; overflow-wrap: anywhere; }
 .int-test-ok { color: var(--green-text); }
@@ -14,8 +14,9 @@
 .int-output { margin: 0; max-height: 160px; overflow: auto; white-space: pre-wrap; font: 11px var(--mono); color: var(--muted); }
 /* Marketplace browser popup: a wider modal whose search stays put while the list scrolls. */
 .modal.int-market { width: min(760px, 100%); display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
-.int-market .modal-head { flex: none; margin-bottom: 0; }
-.int-market-body { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+:root .modal-backdrop .modal.int-market { --modal-head-gap: 4px; }
+.int-market .modal-head { flex: none; }
+.int-market-body { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; margin-right: calc(-1 * var(--modal-pad)); padding-right: var(--modal-pad); }
 .int-market .int-output { flex: none; }
 @media (max-width: 640px) {
   .int-pair { grid-template-columns: 1fr; }

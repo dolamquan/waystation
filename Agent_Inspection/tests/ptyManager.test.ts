@@ -63,15 +63,27 @@ describe('validateCreate', () => {
 describe('command lines', () => {
   it('launches only fixed commands, keeping the shell open after an agent CLI exits', () => {
     expect(commandLineFor('claude', 'win32')).toEqual({ file: 'powershell.exe', args: ['-NoLogo', '-NoExit', '-Command', 'claude'] });
-    expect(commandLineFor('codex', 'win32').args.at(-1)).toBe('codex');
+    expect(commandLineFor('codex', 'win32').args.at(-1)).toBe('codex --no-alt-screen --no-daemon');
     expect(commandLineFor('shell', 'win32')).toEqual({ file: 'powershell.exe', args: ['-NoLogo'] });
-    expect(commandLineFor('codex', 'linux', { SHELL: '/bin/zsh' })).toEqual({ file: '/bin/zsh', args: ['-c', 'codex; exec "/bin/zsh"'] });
+    expect(commandLineFor('codex', 'linux', { SHELL: '/bin/zsh' })).toEqual({ file: '/bin/zsh', args: ['-c', 'codex --no-alt-screen --no-daemon; exec "/bin/zsh"'] });
   });
 
   it('keeps the daemon’s private variables out of a console', () => {
     const env = consoleEnv({ PATH: 'p', WAYSTATION_AGENT_ID: 'secret', AGENT_TOWER_TOKEN: 'secret', Waystation_Mixed: 'secret', agent_tower_lower: 'secret' });
     expect(env).toMatchObject({ PATH: 'p', TERM: 'xterm-256color' });
     expect(Object.keys(env).filter((key) => /WAYSTATION_|AGENT_TOWER_/i.test(key))).toEqual([]);
+  });
+
+  it('keeps colour on in a console even when the daemon was started with colour turned off', () => {
+    // A daemon launched from a non-interactive shell (an agent's shell tool, CI) inherits these; the
+    // console is a real xterm, so passing them on would leave Claude Code and Codex without colour.
+    const env = consoleEnv({ PATH: 'p', NO_COLOR: '1', no_color: '1', NODE_DISABLE_COLORS: '1', FORCE_COLOR: '0' });
+    expect(Object.keys(env).filter((key) => /^(NO_COLOR|NODE_DISABLE_COLORS|FORCE_COLOR)$/i.test(key))).toEqual([]);
+    expect(env).toMatchObject({ PATH: 'p', TERM: 'xterm-256color', COLORTERM: 'truecolor' });
+  });
+
+  it('keeps an explicit request to force colour on', () => {
+    expect(consoleEnv({ FORCE_COLOR: '3' }).FORCE_COLOR).toBe('3');
   });
 });
 
@@ -124,6 +136,33 @@ describe('PtyManager', () => {
     expect(manager.get(id)).toMatchObject({ state: 'exited', exitCode: 3 });
   });
 
+  it('tells every viewer the grid, and keeps the desktop size while a remote device watches', async () => {
+    const manager = new PtyManager(spawn);
+    const { id } = await manager.create({ kind: 'claude', cwd: folder, cols: 100, rows: 30 });
+    const desktop: ConsoleServerMessage[] = [];
+    const tablet: ConsoleServerMessage[] = [];
+    const local = manager.subscribe(id, (message) => desktop.push(message))!;
+    const remote = manager.subscribe(id, (message) => tablet.push(message), { remote: true })!;
+    expect(remote.size).toEqual({ cols: 100, rows: 30 });
+
+    manager.resize(id, 60, 50, { remote: true });
+    expect(spawned[0].size).toEqual({ cols: 0, rows: 0 });
+    expect(tablet).toEqual([]);
+
+    manager.resize(id, 120, 40);
+    expect(spawned[0].size).toEqual({ cols: 120, rows: 40 });
+    expect(desktop).toEqual([{ type: 'size', cols: 120, rows: 40 }]);
+    expect(tablet).toEqual([{ type: 'size', cols: 120, rows: 40 }]);
+
+    manager.resize(id, 120, 40);
+    expect(tablet).toHaveLength(1);
+
+    local.unsubscribe();
+    local.unsubscribe();
+    manager.resize(id, 60, 50, { remote: true });
+    expect(spawned[0].size).toEqual({ cols: 60, rows: 50 });
+  });
+
   it('tells subscribers when the process exits', async () => {
     const manager = new PtyManager(spawn);
     const { id } = await manager.create({ kind: 'claude', cwd: folder });
@@ -149,6 +188,16 @@ describe('PtyManager', () => {
     for (let index = 0; index < MAX_RUNNING_CONSOLES; index += 1) await manager.create({ kind: 'shell', cwd: folder });
     await expect(manager.create({ kind: 'shell', cwd: folder })).rejects.toThrow(/At most/);
     spawned[0].end(0);
+    await expect(manager.create({ kind: 'shell', cwd: folder })).resolves.toMatchObject({ state: 'running' });
+  });
+
+  it('reads the limit on each launch, so a raised limit applies without a restart', async () => {
+    let limit = 2;
+    const manager = new PtyManager(spawn, Date.now, undefined, () => limit);
+    await manager.create({ kind: 'shell', cwd: folder });
+    await manager.create({ kind: 'shell', cwd: folder });
+    await expect(manager.create({ kind: 'shell', cwd: folder })).rejects.toThrow('At most 2 consoles can run at once');
+    limit = 3;
     await expect(manager.create({ kind: 'shell', cwd: folder })).resolves.toMatchObject({ state: 'running' });
   });
 
@@ -195,6 +244,16 @@ describe('PtyManager', () => {
     expect(seen).toEqual([{ type: 'exit', code: 0 }, { type: 'closed' }, { type: 'exit', code: 0 }, { type: 'closed' }]);
   });
 
+  it('announces a running console the moment it is closed, and only once', async () => {
+    const manager = new PtyManager(spawn);
+    const closing: string[] = [];
+    manager.on('closing', (info: { kind: string }) => closing.push(info.kind));
+    const { id } = await manager.create({ kind: 'codex', cwd: folder });
+    manager.kill(id);
+    manager.dismiss(id);
+    expect(closing).toEqual(['codex']);
+  });
+
   it('ends every process on shutdown', async () => {
     const manager = new PtyManager(spawn);
     await manager.create({ kind: 'shell', cwd: folder });
@@ -224,7 +283,9 @@ describe('saved consoles', () => {
 
   it('uses fixed resume command lines per kind', () => {
     expect(commandLineFor('claude', 'win32', {}, true).args.at(-1)).toBe('claude --continue');
-    expect(commandLineFor('codex', 'win32', {}, true).args.at(-1)).toBe('codex resume --last');
+    expect(commandLineFor('codex', 'win32', {}, true).args.at(-1)).toBe('codex resume --no-alt-screen --no-daemon --last');
+    const session = '019a0000-0000-7000-8000-000000000001';
+    expect(commandLineFor('codex', 'win32', {}, session).args.at(-1)).toBe(`codex resume --no-alt-screen --no-daemon ${session}`);
     expect(commandLineFor('shell', 'win32', {}, true)).toEqual({ file: 'powershell.exe', args: ['-NoLogo'] });
     expect(commandLineFor('claude', 'linux', { SHELL: '/bin/zsh' }, true).args).toEqual(['-c', 'claude --continue; exec "/bin/zsh"']);
   });

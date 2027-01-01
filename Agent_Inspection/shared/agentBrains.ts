@@ -16,6 +16,8 @@ export interface AgentRuntime {
   maxWorkflowSteps?: number;
   /** Aggregate input + output token ceiling across all agents in a workflow. */
   maxTotalTokens?: number;
+  /** Aggregate list-price cost ceiling (USD) across the workflow. Models without a known price cannot be capped. */
+  maxCostUsd?: number;
   /** Gives an API agent a `run_code` tool that runs model-written code in a fresh isolated sandbox. */
   codeExecution?: import('./agentEvaluation.ts').SandboxConfig;
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import { openView, mockAppShell } from './verify-fixtures.mjs';
 import { NATIVE_PROVIDERS } from '../shared/agentProviders.ts';
 
 // Uses the local Vite server; HTTP and WebSocket agent data are fixtures. No real agent is changed.
@@ -51,6 +52,7 @@ try {
     else if (path.includes('availability')) json = { claude: true, codex: true };
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(json) });
   });
+  await mockAppShell(page);
   await page.goto('http://127.0.0.1:5173/#token=abcdef1234567890&autostart=1', { waitUntil: 'domcontentloaded' });
   const filter = page.getByRole('navigation', { name: 'Filter agents' });
   await filter.getByRole('button', { name: /GitHub Copilot/ }).click();
@@ -65,11 +67,11 @@ try {
   await page.getByRole('tab', { name: 'Controls', exact: true }).click();
   assert.equal(await page.getByRole('button', { name: 'Stop agent', exact: true }).count(), 0);
   await page.getByRole('button', { name: 'Close details' }).click();
-  await page.getByRole('button', { name: 'Session history', exact: true }).click();
+  await openView(page, 'Session history');
   await page.getByRole('button', { name: 'View detection', exact: true }).waitFor();
   assert.match(await page.locator('.history-meta').innerText(), /GitHub Copilot/);
-  await page.getByRole('button', { name: 'Usage & schedules', exact: true }).click();
-  await page.getByRole('heading', { name: /External runtimes/ }).waitFor();
+  await openView(page, 'Usage & schedules');
+  await page.getByText(/don’t report usage: GitHub Copilot/).waitFor();
   await page.getByRole('tab', { name: 'Setup checks', exact: true }).click();
   const discoveryForm = page.getByRole('button', { name: 'Save discovery rule', exact: true }).locator('..');
   await discoveryForm.getByLabel('Agent name', { exact: true }).fill('Example Agent');
@@ -77,14 +79,14 @@ try {
   await page.getByRole('button', { name: 'Save discovery rule', exact: true }).click();
   await page.getByRole('button', { name: 'Remove Example Agent discovery rule' }).waitFor();
   await page.screenshot({ path: resolve(captures, 'discovery-setup-desktop.png'), fullPage: true });
-  await page.getByRole('button', { name: /Agent overview/ }).click();
+  await openView(page, 'Agent overview');
   await filter.getByRole('button', { name: /Example Agent/ }).click();
   await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
   assert.match(await page.locator('.card-provider').innerText(), /Example Agent/);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: resolve(captures, 'discovery-mobile.png'), fullPage: true });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Mobile horizontal overflow');
-  await page.getByRole('button', { name: 'Usage & schedules', exact: true }).click();
+  await openView(page, 'Usage & schedules');
   await page.getByRole('tab', { name: 'Setup checks', exact: true }).click();
   await page.getByRole('button', { name: 'Remove Example Agent discovery rule' }).click();
   await page.getByRole('button', { name: 'Remove Example Agent discovery rule' }).waitFor({ state: 'hidden' });
@@ -98,7 +100,7 @@ try {
     else await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not found' }) });
   });
   await page.goto('http://127.0.0.1:5173/#token=abcdef1234567890&autostart=1', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'Usage & schedules', exact: true }).click();
+  await openView(page, 'Usage & schedules');
   await page.getByRole('tab', { name: 'Setup checks', exact: true }).click();
   const unavailable = page.getByRole('button', { name: 'Discovery unavailable', exact: true });
   await unavailable.waitFor(); assert.equal(await unavailable.isDisabled(), true);

@@ -1,19 +1,17 @@
 /* Shared finish for the Architecture workbench. Theme and shell tokens remain authoritative. */
 .architecture { width: 100%; max-width: 1440px; margin-inline: auto; container-type: inline-size; }
 :root .tower .architecture > .arch-surface-tabs {
-  flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 0 0 14px;
-  margin-bottom: 30px; overflow-x: auto; scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  display: flex; flex-wrap: nowrap; align-items: center; margin-bottom: 20px; padding: 0 0 1px;
+  overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line);
 }
 :root .tower .architecture > .arch-surface-tabs .arch-surface-group > button {
-  flex: 0 0 auto; gap: 7px; min-height: 38px; padding: 9px 12px;
-  border: 1px solid transparent; border-radius: var(--radius-sm);
-  font-size: 12px; font-weight: 500; white-space: nowrap;
-  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  position: relative; flex: none; gap: 7px; height: 38px; padding: 0 10px; border: 0; border-radius: 0; background: transparent;
+  color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; transition: color 140ms var(--ease-out);
 }
-:root .tower .architecture > .arch-surface-tabs .arch-surface-group > button:hover { background: var(--panel); color: var(--text); }
-:root .tower .architecture > .arch-surface-tabs .arch-surface-group > button.selected { background: var(--panel-2); border-color: var(--line-strong); color: var(--text); }
-.architecture > .arch-surface-tabs .arch-surface-group > button.selected svg { color: var(--accent); }
+:root .tower .architecture > .arch-surface-tabs .arch-surface-group > button::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 1.5px; border-radius: 2px; }
+:root .tower .architecture > .arch-surface-tabs .arch-surface-group > button:is(:hover, .selected) { color: var(--text); }
+:root .tower .architecture > .arch-surface-tabs .arch-surface-group > button.selected::after { background: var(--text); }
+@container (max-width: 1260px) { .arch-surface-tabs:has([aria-pressed='true']) .arch-surface-group > button > svg { display: none; } }
 :root .tower .architecture .btn { min-height: 34px; padding: 7px 12px; font-size: 12px; line-height: 1.4; gap: 7px; }
 :root .tower .architecture .btn-small { min-height: 32px; padding: 6px 10px; }
 :root .tower .architecture .icon-btn { min-width: 32px; min-height: 32px; }
@@ -22,9 +20,9 @@
 .architecture .text-input { caret-color: var(--accent); }
 .architecture :is(.agent-platform, .agent-activity) { padding-top: 2px; }
 .architecture :is(.platform-heading, .agent-activity-heading) { align-items: center; margin: 0 0 28px; }
-.architecture :is(.platform-heading h1, .agent-activity-heading h2) { font-size: 27px; font-weight: 550; letter-spacing: -.025em; line-height: 1.25; margin-bottom: 8px; }
+.architecture :is(.platform-heading h1, .agent-activity-heading h2) { font-size: 16px; font-weight: 600; letter-spacing: -.01em; line-height: 1.35; margin-bottom: 4px; }
 .architecture :is(.platform-heading p, .agent-activity-heading p) { font-size: 13px; line-height: 1.75; max-width: 75ch; }
-.architecture .platform-heading h2 { font-size: 20px; }
+.architecture .platform-heading h2 { font-size: 16px; font-weight: 600; }
 .architecture :is(.platform-heading, .agent-activity-heading) > .btn { flex-shrink: 0; white-space: nowrap; }
 .architecture .platform-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; background: var(--bg-2); }
 .architecture .platform-form > :is(h2, h3) { display: flex; align-items: center; gap: 10px; padding-bottom: 18px; border-bottom: 1px solid var(--line); font-size: 16px; line-height: 1.5; }
@@ -71,7 +69,7 @@
 .platform-search-field { position: relative; }
 .platform-search-field > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .architecture .platform-search-field > .text-input { padding-left: 37px; }
-.platform-empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 44px 24px; min-height: 220px; text-align: center; border: 1px dashed var(--line-strong); border-radius: var(--radius); }
+.platform-empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 44px 24px; min-height: 220px; text-align: center; }
 .platform-empty-state > svg { color: var(--muted); margin-bottom: 16px; }
 .platform-empty-state h3 { font-size: 15px; line-height: 1.5; font-weight: 550; margin: 0 0 8px; }
 .platform-empty-state p { font-size: 12px; line-height: 1.8; color: var(--text-2); max-width: 48ch; margin: 0; }
@@ -112,11 +110,11 @@
 .architecture .agent-run-events { margin-top: 24px; }
 .architecture .agent-run-events summary { padding: 12px 0; font-size: 12px; }
 .architecture .agent-run-events li { padding-block: 16px; }
-.architecture .agent-event-kind { align-self: start; margin-top: 2px; font-size: 10px; line-height: 1.5; border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; width: fit-content; }
-.architecture .agent-run-filter-tabs { gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius); width: fit-content; }
+.architecture .agent-event-kind { align-self: start; font-size: 12px; }
+.architecture .agent-run-filter-tabs { gap: 2px; }
 .architecture .agent-run-filter-tabs button { border-color: transparent; background: transparent; }
-.architecture .agent-run-filter-tabs button.selected { background: var(--panel-2); border-color: var(--line-strong); }
-.architecture .arch-toolbar { padding: 16px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.architecture .agent-run-filter-tabs button.selected { background: var(--panel-3); }
+.architecture .arch-toolbar { margin-bottom: 14px; }
 .architecture .arch-palette { background: var(--bg-2); padding: 20px 12px; }
 .architecture .arch-chat { background: var(--bg-2); }
 .architecture .arch-canvas-toolbar { background: var(--panel); }
@@ -191,12 +189,8 @@
   .architecture .evaluation-launcher { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
-  :root .tower .architecture > .arch-surface-tabs { margin-bottom: 24px; padding-bottom: 12px; }
-  :root .tower .architecture > .arch-surface-tabs .arch-surface-group > button { min-height: 42px; padding-inline: 11px; }
   :root .tower .architecture .btn { min-height: 38px; }
   .architecture :is(.platform-heading, .agent-activity-heading) { align-items: start; gap: 16px; margin-bottom: 24px; }
-  .architecture :is(.platform-heading h1, .agent-activity-heading h2) { font-size: 24px; }
-  .architecture .platform-heading h2 { font-size: 19px; }
   .architecture :is(.platform-form, .evaluation-launcher, .evaluation-comparison > form) { grid-template-columns: minmax(0, 1fr); padding: 20px 16px; }
   .architecture .platform-form .arch-actions { flex-wrap: wrap; }
   .architecture .platform-resource-list > li { gap: 12px; }
@@ -219,7 +213,6 @@
   .architecture .agent-activity :is(.agent-activity-agents, .agent-activity-history) table { min-width: 660px; }
   .architecture .agent-run-filter-tabs { width: 100%; }
   .architecture .agent-run-events li { gap: 8px; }
-  .architecture .arch-toolbar { padding: 12px; }
   .architecture .evaluation-project { padding: 16px; }
   .architecture .sandbox-settings { gap: 16px 12px; }
   .architecture .sandbox-settings > label:nth-child(-n+2) { grid-column: 1 / -1; }

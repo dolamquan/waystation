@@ -1,0 +1,68 @@
+name: Release desktop app
+
+# Push a tag like v0.2.0 (matching Agent_Inspection/package.json "version") to build the
+# Windows installer, verify it, and publish it to GitHub Releases. Installed apps pick up
+# the new release through auto-update. See Agent_Inspection/docs/releasing.md.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: Agent_Inspection
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.20.0'
+          cache: npm
+          cache-dependency-path: Agent_Inspection/package-lock.json
+      - name: Check the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${version}." >&2
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run check:publication
+      - name: Build the installer
+        run: npm run dist:win
+        # Optional code signing: add these repository secrets to sign the installer.
+        env:
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+      - name: Verify the installed app
+        run: npm run desktop:verify:installed
+      - name: Publish to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm run dist:publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Waystation-Setup
+          path: |
+            Agent_Inspection/release/*.exe
+            Agent_Inspection/release/*.blockmap
+            Agent_Inspection/release/latest.yml
+          if-no-files-found: error

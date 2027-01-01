@@ -17,13 +17,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-const SOURCE_TEXT: Record<PlanLimit['source'], string> = {
-  copilot: 'reported by Copilot',
-  codex: 'reported by Codex',
-  'claude-sdk': 'reported by Claude',
-  'claude-transcript': 'reported by Claude Code',
-};
-
 /** "2h 14m", "3d 4h", "12m", "under 1m". */
 export function formatDuration(ms: number): string {
   if (ms < MINUTE) return 'under 1m';
@@ -45,85 +38,77 @@ export function meterLevel(percent: number): 'ok' | 'warn' | 'full' {
   return percent >= WARN_PERCENT ? 'warn' : 'ok';
 }
 
-const clock = (ts: number, withDay: boolean) => new Date(ts).toLocaleString(undefined, withDay
-  ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
-  : { hour: 'numeric', minute: '2-digit' });
+const FIVE_HOUR = 'five_hour';
+const WEEKLY: Readonly<Record<string, string>> = { claude: 'seven_day', codex: 'weekly' };
 
-const STATUS_TEXT: Record<NonNullable<PlanLimit['status']>, string> = {
-  allowed: 'Within limit',
-  allowed_warning: 'Approaching limit',
-  rejected: 'Limit reached',
-};
+const vendorName = (vendor: VendorWindows) => managedProvider(vendor.vendor)?.label ?? vendor.vendor;
+const percentOf = (limit: PlanLimit) => limit.usedPercent !== undefined && Number.isFinite(limit.usedPercent)
+  ? Math.min(100, Math.max(0, limit.usedPercent)) : undefined;
 
-function LimitMeter({ limit, now }: { readonly limit: PlanLimit; readonly now: number }) {
-  const expired = limit.resetsAt !== undefined && limit.resetsAt <= now;
-  const percent = limit.usedPercent !== undefined && Number.isFinite(limit.usedPercent) ? Math.min(100, Math.max(0, limit.usedPercent)) : undefined;
-  const value = percent !== undefined ? `${Math.round(percent)}%` : '—';
+/** Five-hour and weekly first, then anything else the provider reported. */
+function sortedLimits(vendor: VendorWindows): PlanLimit[] {
+  const rank = (limit: PlanLimit) => (limit.window === FIVE_HOUR ? 0 : limit.window === WEEKLY[vendor.vendor] ? 1 : 2);
+  return [...vendor.limits].sort((a, b) => rank(a) - rank(b));
+}
+
+/** Older readings say so: the page itself may have refreshed much later than the provider last reported. */
+const STALE_READING_MS = 15 * MINUTE;
+
+export function limitNote(limit: PlanLimit, now: number): string {
+  const read = `read ${timeAgo(limit.observedAt, now)}`;
+  if (limit.resetsAt !== undefined && limit.resetsAt <= now) return `Has reset since, ${read}`;
   const reset = resetText(limit.resetsAt, now);
+  const status = limit.status === 'rejected' ? 'Limit reached' : limit.status === 'allowed_warning' ? 'Close to limit' : undefined;
+  const note = [status, reset].filter(Boolean).join('. ') || (limit.status === 'allowed' ? 'Within limit' : 'Reset time not reported');
+  return now - limit.observedAt > STALE_READING_MS ? `${note}, ${read}` : note;
+}
+
+function LimitRow({ limit, now }: { readonly limit: PlanLimit; readonly now: number }) {
+  const expired = limit.resetsAt !== undefined && limit.resetsAt <= now;
+  const percent = percentOf(limit);
   const level = limit.status === 'rejected' ? 'full' : limit.status === 'allowed_warning' ? 'warn' : percent === undefined ? 'ok' : meterLevel(percent);
-  return <div className={`limit-meter limit-${expired ? 'expired' : level}`}>
-    <div className="limit-meter-head"><strong>{limit.label} window</strong><span className="usage-percentage">{value}<small>{percent === undefined ? 'unavailable' : expired ? 'last reading' : 'used'}</small></span></div>
-    {percent !== undefined
-      ? <div className="limit-track" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)} aria-valuetext={`${value} ${expired ? 'at the last reading, window has since reset' : 'used'}`} aria-label={`${limit.label} plan usage`}><span style={{ width: `${percent}%` }} /></div>
-      : <div className="limit-track limit-track-unavailable" aria-hidden="true" />}
-    <div className="usage-reset"><Icon name={expired ? 'refresh' : 'clock'} size={13} /><span>{reset ?? (limit.status ? STATUS_TEXT[limit.status] : percent === undefined ? 'Percentage not reported' : 'Reset time not reported')}{limit.resetsAt && !expired ? ` · ${clock(limit.resetsAt, limit.resetsAt - now > DAY / 2)}` : ''}</span></div>
-    <div className="usage-observed">Updated {timeAgo(limit.observedAt, now)} · {SOURCE_TEXT[limit.source]}{limit.status && !expired && (limit.status !== 'allowed' || percent === undefined) && <span className={`usage-limit-status status-${level}`}>{STATUS_TEXT[limit.status]}</span>}</div>
-  </div>;
+  const value = percent === undefined ? '—' : `${Math.round(percent)}%`;
+  return <li className={`limit-row limit-${expired ? 'expired' : level}`}>
+    <span className="limit-label">{limit.label}</span>
+    {percent === undefined
+      ? <span className="limit-track" aria-hidden="true" />
+      : <span className="limit-track" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)} aria-valuetext={`${value} ${expired ? 'at the last reading, window has since reset' : 'used'}. ${limitNote(limit, now)}`} aria-label={`${limit.label} plan usage`}><span style={{ width: `${percent}%` }} /></span>}
+    <span className="limit-value">{value}</span>
+    <span className="limit-note">{limitNote(limit, now)}</span>
+  </li>;
 }
 
-function MissingLimit({ label }: { readonly label: string }) {
-  return <div className="limit-meter limit-missing"><div className="limit-meter-head"><strong>{label} window</strong><span className="usage-percentage">—<small>unavailable</small></span></div><div className="limit-track limit-track-unavailable" aria-hidden="true" /><div className="usage-reset"><Icon name="info" size={13} /><span>No percentage reading yet</span></div></div>;
-}
-
-function TokenBreakdown({ window }: { readonly window: ComputedWindow }) {
-  const t = window.tokens;
-  return <dl className="limit-breakdown">
-    <div><dt>Input</dt><dd>{formatTokens(t.input)}</dd></div>
-    <div><dt>Output</dt><dd>{formatTokens(t.output)}</dd></div>
-    <div><dt>Cache read</dt><dd>{formatTokens(t.cacheRead)}</dd></div>
-    <div><dt>Cache write</dt><dd>{formatTokens(t.cacheWrite5m + t.cacheWrite1h)}</dd></div>
-  </dl>;
-}
-
-const costText = (window: ComputedWindow) => window.costUsd !== undefined
-  ? `${formatUsd(window.costUsd)} est.${window.unpricedTokens > 0 ? ' (some tokens unpriced)' : ''}`
-  : 'Tokens only, no price estimate';
-
-function ComputedBlock({ title, window, note }: { readonly title: string; readonly window: ComputedWindow; readonly note: string }) {
-  return <div className="limit-computed">
-    <div className="limit-meter-head"><strong>{title}</strong><span>{formatTokens(window.totalTokens)} <small>tokens</small></span></div>
-    <div className="usage-local-meta"><span>{costText(window)}</span><span>{window.requests} {window.requests === 1 ? 'request' : 'requests'}</span></div>
-    <small>{note}</small>
-    <TokenBreakdown window={window} />
-  </div>;
-}
-
-function VendorCard({ vendor, now }: { readonly vendor: VendorWindows; readonly now: number }) {
-  const name = managedProvider(vendor.vendor)?.label ?? vendor.vendor;
-  const block = vendor.block;
-  const defaults = !['claude', 'codex'].includes(vendor.vendor) ? [] : [{ window: 'five_hour', label: '5-hour' }, { window: vendor.vendor === 'claude' ? 'seven_day' : 'weekly', label: 'Weekly' }];
-  const otherLimits = vendor.limits.filter((limit) => !defaults.some((window) => window.window === limit.window));
-  return <article className={`limit-vendor limit-vendor-${vendor.vendor}`} aria-labelledby={`limits-${vendor.vendor}`}>
-    <header><span className="usage-vendor-icon"><Icon name={vendor.vendor === 'claude' ? 'sparkle' : 'terminal'} size={24} /></span><div><h3 id={`limits-${vendor.vendor}`}>{name}</h3><span>{managedProvider(vendor.vendor)?.adapter === 'acp' ? 'Agent usage' : 'Subscription usage'}</span></div>{vendor.planType && <span className="usage-plan-badge">{vendor.planType} plan</span>}</header>
-    <div className="limit-group usage-plan-windows" aria-label={`${name} plan percentages`}>
-      <div className="usage-group-heading"><span>Plan limits</span><span className="usage-source-badge">Reported by {name}</span></div>
-      {defaults.map((window) => {
-        const limit = vendor.limits.find((reading) => reading.window === window.window);
-        return limit ? <LimitMeter key={window.window} limit={limit} now={now} /> : <MissingLimit key={window.window} label={window.label} />;
-      })}
-      {otherLimits.map((limit) => <LimitMeter key={limit.window} limit={limit} now={now} />)}
-      {(vendor.message || vendor.limits.length === 0) && <p className="usage-no-reading">{vendor.message ?? (vendor.vendor === 'claude' ? 'Claude hasn’t supplied a plan percentage yet. Refresh to check again.' : 'A percentage reading will appear after the provider reports its limits.')}</p>}
+function VendorLimits({ vendor, now }: { readonly vendor: VendorWindows; readonly now: number }) {
+  return <article className="limit-vendor" aria-labelledby={`limits-${vendor.vendor}`}>
+    <header><h3 id={`limits-${vendor.vendor}`}>{vendorName(vendor)}</h3>{vendor.planType && <span>{vendor.planType}</span>}</header>
+    <div>
+      {vendor.limits.length > 0 && <ul className="limit-rows">{sortedLimits(vendor).map((limit) => <LimitRow key={limit.window} limit={limit} now={now} />)}</ul>}
+      {vendor.message && <p className="usage-footnote">{vendor.message}</p>}
     </div>
-    <details className="usage-local-details">
-      <summary><span><Icon name="activity" size={15} />Local usage details<small>Tokens & estimated cost</small></span><Icon name="chevronDown" size={15} /></summary>
-      <div className="limit-group">
-        {block
-          ? <ComputedBlock title="Current 5-hour block" window={block} note={`${resetText(block.end, now) ?? ''} (${clock(block.end, false)}), started ${clock(block.start, false)}`} />
-          : <p className="limit-none">{!['claude', 'codex'].includes(vendor.vendor) ? 'Token counts cover sessions launched in Waystation that reported usage.' : 'No active 5-hour block. The next request starts one.'}</p>}
-        <ComputedBlock title="Last 7 days" window={vendor.week} note={vendor.week.lastActivityAt ? `Last activity ${timeAgo(vendor.week.lastActivityAt, now)}` : 'No local activity'} />
-      </div>
-    </details>
   </article>;
+}
+
+const cacheWrite = (window: ComputedWindow) => window.tokens.cacheWrite5m + window.tokens.cacheWrite1h;
+
+/** Local token counts: exact, but only worth reading when something looks off, so they stay folded. */
+function TokenDetails({ vendors, now }: { readonly vendors: readonly VendorWindows[]; readonly now: number }) {
+  const rows = vendors.flatMap((vendor) => [
+    ...(vendor.block ? [{ key: `${vendor.vendor}-block`, name: vendorName(vendor), period: `Current 5 hours. ${resetText(vendor.block.end, now) ?? ''}`, window: vendor.block }] : []),
+    ...(vendor.week.totalTokens > 0 ? [{ key: `${vendor.vendor}-week`, name: vendorName(vendor), period: 'Last 7 days', window: vendor.week }] : []),
+  ]);
+  return <details className="usage-details">
+    <summary><Icon name="chevronDown" size={14} />Token details</summary>
+    {rows.length > 0 && <div className="spend-table-wrap"><table className="spend-table usage-token-table"><caption className="sr-only">Tokens recorded on this machine, by provider</caption>
+      <thead><tr><th scope="col">Provider</th><th scope="col" className="num">Input</th><th scope="col" className="num">Output</th><th scope="col" className="num">Cache read</th><th scope="col" className="num">Cache write</th><th scope="col" className="num">Requests</th><th scope="col" className="num">Spend</th></tr></thead>
+      <tbody>{rows.map(({ key, name, period, window }) => <tr key={key}>
+        <td><strong>{name}</strong><small>{period}</small></td>
+        <td className="num">{formatTokens(window.tokens.input)}</td><td className="num">{formatTokens(window.tokens.output)}</td>
+        <td className="num">{formatTokens(window.tokens.cacheRead)}</td><td className="num">{formatTokens(cacheWrite(window))}</td>
+        <td className="num">{window.requests}</td>
+        <td className="num">{window.costUsd === undefined ? '—' : formatUsd(window.costUsd)}{window.costUsd !== undefined && window.unpricedTokens > 0 && <small>some tokens unpriced</small>}</td>
+      </tr>)}</tbody></table></div>}
+    <p className="usage-footnote">These counts cover this machine only, and Copilot counts cover sessions launched in Waystation. Plan percentages come from each provider and can include your other devices and apps. Dollar amounts use API list prices; Copilot is not converted to dollars. A 5-hour block starts at the hour of your first request after the last one ended.</p>
+  </details>;
 }
 
 interface UsageWindowsProps {
@@ -162,13 +147,17 @@ export function UsageWindows({ refreshKey = 0 }: UsageWindowsProps) {
     return () => clearInterval(tick);
   }, []);
 
-  return <section className="workspace-panel limit-panel usage-plan-panel" aria-labelledby="ops-limits" aria-busy={loading}>
-    <div className="section-heading"><div><div className="usage-eyebrow"><Icon name="activity" size={14} />YOUR PLAN AT A GLANCE</div><h2 id="ops-limits">Plan usage</h2><p>See how much of each plan you’ve used, and when your limits reset.</p></div>{report && <span className="usage-updated"><Icon name="refresh" size={13} />{loading ? 'Updating…' : `Updated ${timeAgo(report.generatedAt, now)}`}</span>}</div>
+  const shown = report?.vendors.filter((vendor) => vendor.limits.length > 0 || vendor.message) ?? [];
+  const silent = report?.vendors.filter((vendor) => !shown.includes(vendor)) ?? [];
+
+  return <section className="workspace-panel" aria-labelledby="ops-limits" aria-busy={loading}>
+    <div className="section-heading"><div><h2 id="ops-limits">Plan limits</h2><p>{report ? `Updated ${timeAgo(report.generatedAt, now)}` : 'How much of each plan you’ve used.'}</p></div></div>
     {error && <div className="detail-load-error" role="alert"><p>Couldn’t update plan usage. {error}</p><button className="btn" disabled={loading} onClick={() => void load()}>Try again</button></div>}
     {!report && !error && <div className="workspace-loading" role="status"><Icon name="clock" />Reading plan usage…</div>}
     {report && <>
-      <div className="limit-vendors">{report.vendors.map((vendor) => <VendorCard key={vendor.vendor} vendor={vendor} now={now} />)}</div>
-      <div className="usage-measurement-note"><Icon name="info" size={16} /><div><p>Account allowances are reported by each provider. Copilot local token totals cover sessions launched in Waystation.</p><details><summary>How usage is measured</summary><p>Local token counts cover this machine. Dollar estimates use API list prices where applicable; Copilot subscription usage is not converted to dollars. Local 5-hour blocks start at the hour of your first request after the previous block ended. Account percentages can include other devices and apps. A missing percentage stays unavailable.</p></details></div></div>
+      {shown.length > 0 && <div className="limit-vendors">{shown.map((vendor) => <VendorLimits key={vendor.vendor} vendor={vendor} now={now} />)}</div>}
+      {silent.length > 0 && <p className="usage-footnote">No limits reported yet: {silent.map(vendorName).join(', ')}.</p>}
+      <TokenDetails vendors={report.vendors} now={now} />
     </>}
   </section>;
 }

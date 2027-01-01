@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import type { WebSocket } from 'ws';
-import { DesktopNotifications, DESKTOP_APP_ID, registerNotificationShortcut } from '../desktop/notifications.mjs';
+import { DesktopNotifications, DESKTOP_APP_ID, registerNotificationShortcut, SOURCE_APP_ID } from '../desktop/notifications.mjs';
 import { desktopBridge } from '../daemon/notify/desktopBridge.ts';
 import { INBOX_CHANNEL_ID } from '../daemon/library/types.ts';
 import { NOTIFY_DESTINATIONS_ENV, NOTIFY_TOKEN_ENV } from '../daemon/notify/notifier.ts';
@@ -103,9 +103,19 @@ describe('Native system notifications', () => {
     expect(native.active.size).toBe(0);
   });
 
-  it('creates the Windows shortcut with a matching notification identity', () => {
+  it('creates a separate source-checkout shortcut with its own identity and the Waystation icon', () => {
     const writeShortcutLink = vi.fn(() => true);
     registerNotificationShortcut({ app: { isPackaged: false }, shell: { writeShortcutLink }, projectRoot: 'C:\\source with spaces', appData: process.env.APPDATA });
-    expect(writeShortcutLink).toHaveBeenCalledWith(expect.stringContaining('Waystation.lnk'), 'create', expect.objectContaining({ appUserModelId: DESKTOP_APP_ID, args: '"C:\\source with spaces"', target: process.execPath }));
+    expect(writeShortcutLink).toHaveBeenCalledWith(expect.stringContaining('Waystation (source).lnk'), 'create', expect.objectContaining({
+      appUserModelId: SOURCE_APP_ID, args: '"C:\\source with spaces"', target: process.execPath, icon: expect.stringMatching(/waystation\.ico$/), iconIndex: 0,
+    }));
+  });
+
+  it('creates the installed app shortcut with the installer identity and the exe icon', () => {
+    const writeShortcutLink = vi.fn(() => true);
+    registerNotificationShortcut({ app: { isPackaged: true }, shell: { writeShortcutLink }, projectRoot: 'C:\\Programs\\Waystation\\resources\\app', appData: process.env.APPDATA });
+    expect(writeShortcutLink).toHaveBeenCalledWith(expect.stringMatching(/\\Waystation\.lnk$/), 'create', expect.objectContaining({
+      appUserModelId: DESKTOP_APP_ID, args: '', target: process.execPath, icon: process.execPath, iconIndex: 0,
+    }));
   });
 });

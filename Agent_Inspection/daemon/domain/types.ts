@@ -35,6 +35,8 @@ export interface Agent {
   readonly lastEventAt?: number;
   readonly hooked: boolean;
   readonly intercepting: boolean;
+  /** Review mode: changes wait for the operator's approval on the canvas; reads pass. */
+  readonly reviewMode?: boolean;
   /** Present when the Stop action is disabled; explains why. */
   readonly stopBlockedReason?: string;
   readonly canInstruct: boolean;

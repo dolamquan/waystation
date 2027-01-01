@@ -51,6 +51,13 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     requiredSecrets: ['Authorization'],
   },
   {
+    id: 'notion',
+    label: 'Notion',
+    description: 'Notion’s hosted MCP server: search, read and edit the pages you authorize. The agent signs in to Notion with OAuth the first time it connects.',
+    input: { name: 'notion', label: 'Notion', transport: 'http', url: 'https://mcp.notion.com/mcp', presetId: 'notion' },
+    requiredSecrets: [],
+  },
+  {
     id: 'memory',
     label: 'Memory',
     description: 'A small local knowledge graph the agent can store facts in and recall later.',

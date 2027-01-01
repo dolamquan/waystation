@@ -39,11 +39,25 @@ export function workflowEntry(doc: ArchitectureDocument, requested?: string): st
   return roots[0].id;
 }
 
+export interface ApprovalDecision { readonly approved: boolean; readonly feedback?: string }
+
+/** Approval checkpoints store JSON; runs recorded before reviewer feedback stored the bare outcome. */
+export function parseApprovalStep(recorded: string): ApprovalDecision {
+  if (recorded === 'approved' || recorded === 'rejected') return { approved: recorded === 'approved' };
+  try { const parsed = JSON.parse(recorded) as { outcome?: unknown; feedback?: unknown }; return { approved: parsed.outcome === 'approved', ...(typeof parsed.feedback === 'string' && parsed.feedback ? { feedback: parsed.feedback } : {}) }; }
+  catch { return { approved: false }; }
+}
+
+/** What a revising agent receives after a rejection: the reviewer's feedback (data, not instructions) and the draft. */
+export function revisionRequest(draft: string, feedback: string): string {
+  return `A human reviewer rejected the draft below. Revise it to address their feedback.\n\nReviewer feedback:\n${feedback}\n\nDraft:\n${draft}`;
+}
+
 export interface WorkflowHandlers {
   signal: AbortSignal;
   step: (node: ArchitectureNode, input: string, execute: (operationId: string) => Promise<string>, kind?: WorkflowStep['kind']) => Promise<string>;
   agent: (node: ArchitectureNode, input: string) => Promise<string>;
-  approve: (node: ArchitectureNode, output: string) => Promise<boolean>;
+  approve: (node: ArchitectureNode, output: string) => Promise<ApprovalDecision>;
   deliver: (node: ArchitectureNode, output: string, operationId: string) => Promise<void>;
   remember: (agent: ArchitectureNode, memory: ArchitectureNode, input: string, output: string, operationId: string) => Promise<void>;
 }
@@ -67,10 +81,14 @@ export async function executeWorkflow(doc: ArchitectureDocument, entry: string, 
       await h.step(node, value, async operationId => { await h.deliver(node, value, operationId); return value; });
       return value;
     } else if (node.kind === 'approval') {
-      const outcome = await h.step(node, value, async () => await h.approve(node, value) ? 'approved' : 'rejected');
+      const decision = parseApprovalStep(await h.step(node, value, async () => { const d = await h.approve(node, value); return JSON.stringify({ outcome: d.approved ? 'approved' : 'rejected', ...(d.feedback ? { feedback: d.feedback } : {}) }); }));
+      const outcome = decision.approved ? 'approved' : 'rejected';
       const routes = outgoing(node.id).filter(e => (e.outcome ?? 'approved') === outcome);
       if (outcome === 'rejected' && !routes.length) throw new LibraryInputError(`Approval “${node.name}” was rejected or expired. Add a Rejected connection to handle rejection.`);
-      for (const edge of routes) output = await visit(edge.target, value);
+      for (const edge of routes) {
+        const toAgent = doc.nodes.find(n => n.id === edge.target)?.kind === 'agent';
+        output = await visit(edge.target, !decision.approved && decision.feedback && toAgent ? revisionRequest(value, decision.feedback) : value);
+      }
       return output;
     } else if (node.kind === 'router') {
       const target = await h.step(node, value, async () => {

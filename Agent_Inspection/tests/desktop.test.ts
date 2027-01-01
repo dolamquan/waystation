@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from './helpers.ts';
 import { acquireInstance } from '../daemon/runtime/instance.ts';
-import { AttentionTracker, externalUrl, isStationUrl, trustedSender } from '../desktop/security.mjs';
+import { AttentionTracker, allowedPermission, externalUrl, isStationUrl, trustedSender } from '../desktop/security.mjs';
 import { defaultSettings, daemonEnvironment, readSettings, validatePreferences, writeSettings } from '../desktop/settings.mjs';
 import { probeDaemon, supportsNode, verifyNode } from '../desktop/runtime.mjs';
 
@@ -16,6 +16,20 @@ describe('desktop security', () => {
   it('opens only normal external web links', () => {
     expect(externalUrl('https://example.com/help')).toBe('https://example.com/help');
     for (const value of ['file:///C:/secret', 'javascript:alert(1)', 'powershell:cmd', 'https://user:pass@example.com', `${origin}/`, 'http://localhost:4317/', 'http://[::1]:4317/']) expect(externalUrl(value)).toBeUndefined();
+  });
+  it("opens an agent's localhost server when allowed, but never the daemon's own port", () => {
+    const options = { allowLoopback: true, blockedPorts: ['4317'] };
+    expect(externalUrl('http://localhost:3000/', options)).toBe('http://localhost:3000/');
+    expect(externalUrl('http://127.0.0.1:5173/app', options)).toBe('http://127.0.0.1:5173/app');
+    for (const value of [`${origin}/`, 'http://localhost:4317/api/state', 'http://[::1]:4317/', 'http://user:pass@localhost:3000/', 'file:///C:/secret'])
+      expect(externalUrl(value, options)).toBeUndefined();
+  });
+  it('grants only clipboard writes, and only to the station page', () => {
+    expect(allowedPermission('clipboard-sanitized-write', `${origin}/#token=abc`, origin)).toBe(true);
+    expect(allowedPermission('clipboard-read', `${origin}/`, origin)).toBe(false);
+    expect(allowedPermission('media', `${origin}/`, origin)).toBe(false);
+    expect(allowedPermission('clipboard-sanitized-write', 'https://example.com/', origin)).toBe(false);
+    expect(allowedPermission('clipboard-sanitized-write', `${origin}/`, undefined)).toBe(false);
   });
   it('requires the current window and its main frame for native actions', () => {
     const frame = { url: `${origin}/` };

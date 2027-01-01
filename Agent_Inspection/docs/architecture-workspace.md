@@ -18,6 +18,7 @@ Choose an existing project folder, then start with an empty workflow or the buil
 - Delete the selected element with the toolbar or Delete key. Removing a step also removes its connections.
 - Undo and redo restore the last 30 graph edits, including edits made by the architect. Keyboard shortcuts work while focus is in the diagram: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Delete, Escape, and arrow keys to move a selected step.
 - **Export JSON** downloads the graph. **New workflow → Import JSON** validates a graph file and creates a separate workflow in the chosen project.
+- **Delete workflow** asks for confirmation, then permanently removes the workflow and its undo history and stops its architect session. It is refused while a run from that workflow is in progress or one of its deployments is active (pause it under Agents first). Past runs stay in Agent activity.
 
 The editor uses Waystation's local SQLite database, so workflows, revision history, and the current architect session association survive reloads. The selected workflow is a browser preference. Designs support 200 steps and 400 connections. Feedback loops between different steps are allowed.
 
@@ -28,6 +29,8 @@ Choose a configured provider and model before the first message. For example:
 > Add a human approval before the final response, with a rejected branch back to the builder.
 
 > Should the researcher and reviewer share memory?
+
+**Clear conversation** (the bin icon in the panel header) empties the chat after a confirmation and stops the architect if it is still working. The workflow and its undo history are unchanged, and the next message starts a new session.
 
 The architect is a normal Waystation-managed conversation. It receives instructions to read the current graph before discussing it or changing it. The selected element is included as context. It uses the same graph store as the editor, through three project-scoped MCP tools:
 
@@ -40,6 +43,16 @@ The architect is a normal Waystation-managed conversation. It receives instructi
 Every update must name the revision it read. A stale update fails without saving any of its edits; the architect must reread and reconsider it. The editor polls for graph and chat changes every 1.2 seconds. **Session details** opens the usual agent controls, including approvals and recovery. **Interrupt** stops the current turn. If a session has ended, sending another message starts a new architect with the existing diagram as context.
 
 Design edits do not start work. Explicit runs execute the selected entry agent and its connected agent handoffs, routers, approvals and outputs. Tools and memory connect as attachments. Workflow steps are checkpointed, with bounded loops, timeout and token accounting. See [the hosted platform and execution contract](hosted-agent-platform.md) for recovery, production release gates and organization isolation. The local architect uses a managed provider with tool approvals; the hosted API architect proposes validated edits for explicit review without file or shell access.
+
+## Running workflows
+
+- The section bar shows the everyday path (design, capabilities, connections, secrets, activity). **Show advanced** adds evaluation, code execution, releases, environments and app access; the choice is remembered per browser.
+- **Run workflow** explains why it is disabled (no task yet, unsaved drafts, a run in progress).
+- When an approval is pending, the reviewer can write feedback and reject. A **Rejected** connection to an agent passes that agent the feedback together with the draft, so a rejected link back to a writer becomes a revision loop (bounded by the workflow step limit). A rejected link to an output delivers the plain draft.
+- File outputs never overwrite existing files. Use `{runId}` (and optionally `{date}`, as `YYYY-MM-DD`) in the path, e.g. `reports/{date}-{runId}.md`; workflow checks warn when a file path has no `{runId}`.
+- Each run shows a list-price cost estimate. The entry agent's optional **Cost limit (USD)** stops further model requests once the estimate reaches it. Models without a known price are marked unpriced and cannot be capped by cost; use the token budget for those.
+
+See `examples/research-brief.workflow.json` for a ready-to-import workflow that uses these features.
 
 ## Construct and test individual agents
 
@@ -74,6 +87,7 @@ Operator endpoints use the normal access token and origin checks:
 | `POST /api/architectures/:id` | Apply `operations` against `expectedRevision`. |
 | `POST /api/architectures/:id/history` | Undo or redo against `expectedRevision`. |
 | `POST /api/architectures/:id/chat` | Send a message or launch the workflow's architect. |
+| `POST /api/architectures/:id/chat/clear` | Stop the architect session if it is running and start with an empty conversation. |
 | `GET/POST /api/architectures/:id/connections` | List or create project-scoped LLM connections. |
 | `POST /api/architectures/:id/connections/:connection/key` | Replace a connection's write-only key. |
 | `POST /api/architectures/:id/nodes/:node/test` | Test a saved agent against `expectedRevision`. |

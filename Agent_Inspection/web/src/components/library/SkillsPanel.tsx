@@ -1,5 +1,6 @@
 import { AnimatePresence } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { groupBySource } from '../../library/skillGroups.ts';
 import { skillsApi, type LibrarySkill, type LibrarySkillDetail } from '../../library/skillsApi.ts';
 import '../../library/skills.css';
 import { Icon } from '../Icon.tsx';
@@ -16,6 +17,9 @@ const FILTERS: ReadonlyArray<{ readonly id: SourceFilter; readonly label: string
   { id: 'plugin', label: 'From plugins' },
 ];
 
+const GROUP_TITLE: Readonly<Record<string, string>> = { waystation: 'Made in Waystation', user: 'Your local skills' };
+const SKELETON_ROWS = [0, 1, 2, 3, 4, 5, 6] as const;
+
 type Selection =
   | { readonly mode: 'new' }
   | { readonly mode: 'open'; readonly skill: LibrarySkillDetail };
@@ -23,7 +27,7 @@ type Selection =
 const sourceText = (source: string): string => {
   if (source === 'waystation') return 'Waystation';
   if (source === 'user') return 'Local skill';
-  return source.startsWith('plugin:') ? `Plugin: ${source.slice(7)}` : source;
+  return source.startsWith('plugin:') ? source.slice(7) : source;
 };
 
 const matchesFilter = (skill: LibrarySkill, filter: SourceFilter): boolean =>
@@ -58,6 +62,8 @@ export function SkillsPanel({ notify }: LibraryPanelProps) {
   useEffect(() => { void load(); }, [load]);
 
   const visible = useMemo(() => skills.filter((s) => matchesFilter(s, filter) && matchesQuery(s, query)), [skills, filter, query]);
+
+  const groups = useMemo(() => groupBySource(visible), [visible]);
 
   const open = async (id: string) => {
     try {
@@ -97,14 +103,7 @@ export function SkillsPanel({ notify }: LibraryPanelProps) {
 
   return (
     <section className="ops-section skills-panel" aria-labelledby="skills-heading">
-      <div className="section-heading">
-        <div>
-          <h2 id="skills-heading">Skills</h2>
-          <p>Instructions you can keep and use again, from code reviews to release notes.</p>
-        </div>
-        <button className="btn btn-go" onClick={() => setSelection({ mode: 'new' })}><Icon name="plus" size={15} />New skill</button>
-      </div>
-
+      <h2 id="skills-heading" className="sr-only">Skills</h2>
       {error && <div className="detail-load-error" role="alert"><p>Couldn’t load skills. {error}</p><button className="btn" onClick={() => void load()}>Try again</button></div>}
 
       <div className="skills-toolbar">
@@ -119,20 +118,22 @@ export function SkillsPanel({ notify }: LibraryPanelProps) {
             {FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
           </select>
         </label>
+        <button className="btn btn-go" onClick={() => setSelection({ mode: 'new' })}><Icon name="plus" size={15} />New skill</button>
       </div>
 
       <div className="skills-layout">
         <div className="skills-list-wrap">
-          {loading && <p role="status" className="workspace-loading">Loading skills…</p>}
-          {!loading && !error && <p className="resource-count">{visible.length} of {skills.length} skills</p>}
-          {!loading && !error && visible.length === 0 && <PanelEmpty icon={skills.length ? 'search' : 'sparkle'} title={skills.length ? 'No matching skills' : 'Teach your agent a new skill'}><p>{skills.length ? 'Try another search or source.' : 'Save instructions once and reuse them across tasks.'}</p>{skills.length ? <button className="btn" onClick={() => { setQuery(''); setFilter('all'); }}>Clear filters</button> : <button className="btn" onClick={() => setSelection({ mode: 'new' })}>Create a skill</button>}</PanelEmpty>}
-          <ul className="ops-list skills-list" aria-label="Skills">
-            {visible.map((skill) => (
-              <li key={skill.id} className={`ops-row skills-row${skill.id === selectedId ? ' skills-row-on' : ''}`}>
+          {loading && <div role="status" className="skeleton-rows"><span className="sr-only">Loading skills…</span>{SKELETON_ROWS.map((row) => <span key={row} aria-hidden="true" />)}</div>}
+          {!loading && !error && visible.length === 0 && <PanelEmpty icon={skills.length ? 'search' : 'skill'} title={skills.length ? 'No matching skills' : 'Teach your agent a new skill'}><p>{skills.length ? 'Try another search or source.' : 'Save instructions once and reuse them across tasks.'}</p>{skills.length ? <button className="btn" onClick={() => { setQuery(''); setFilter('all'); }}>Clear filters</button> : <button className="btn" onClick={() => setSelection({ mode: 'new' })}>Create a skill</button>}</PanelEmpty>}
+          {groups.map((group) => (
+          <section key={group.source} className="skills-group">
+          <h3 className="skills-group-head">{GROUP_TITLE[group.source] ?? sourceText(group.source)}<span>{group.skills.length}</span></h3>
+          <ul className="skills-list">
+            {group.skills.map((skill) => (
+              <li key={skill.id} className={`skills-row${skill.id === selectedId ? ' skills-row-on' : ''}`}>
                 <button className="skills-row-open" onClick={() => void open(skill.id)} aria-current={skill.id === selectedId ? 'true' : undefined}>
                   <strong>{skill.name}</strong>
                   <small>{skill.description || 'No description'}</small>
-                  <span className="skills-source">{sourceText(skill.source)}{skill.editable ? '' : ' · read-only'}</span>
                 </button>
                 {skill.editable && (
                   <button className="icon-btn" aria-label={`Delete ${skill.name}`} title="Delete" onClick={() => setDeleting(skill)}><Icon name="close" size={14} /></button>
@@ -140,10 +141,12 @@ export function SkillsPanel({ notify }: LibraryPanelProps) {
               </li>
             ))}
           </ul>
+          </section>
+          ))}
         </div>
 
         <div className="skills-detail">
-          {!selection && <PanelEmpty icon="book" title="Pick a skill from the shelf"><p>Its instructions will open here. Edit your own skills, or make a copy of a plugin skill.</p></PanelEmpty>}
+          {!selection && <PanelEmpty icon="skill" title="No skill open"><p>Select one to read its instructions. Your own skills can be edited; plugin skills can be duplicated and changed.</p></PanelEmpty>}
           {selection?.mode === 'new' && (
             <SkillForm key="new" onCancel={() => setSelection(undefined)} onSaved={(skill) => void saved(skill, `Created ${skill.name}`)} notify={notify} />
           )}

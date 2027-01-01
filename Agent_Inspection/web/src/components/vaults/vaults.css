@@ -1,0 +1,83 @@
+/* Obsidian vaults: a list whose rows open to files, users and permissions. */
+.vaults { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.vaults :is(h2, p, ul) { margin: 0; }
+.vaults ul { padding: 0; list-style: none; }
+.vaults > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.vaults h2 { font-size: 16px; font-weight: 600; }
+.vaults > header p { margin-top: 4px; max-width: 65ch; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.vaults > header .btn { flex: none; }
+.vault-hint { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.vault-error { margin: 0; padding: 8px 10px; border: 1px solid var(--red-line); border-radius: 6px; background: var(--red-soft); color: var(--red-text); font-size: 13px; }
+.vault-empty { padding: 28px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--muted); font-size: 13.5px; text-align: center; }
+
+.vault-list { border-top: 1px solid var(--line); }
+.vault-list:empty { display: none; }
+.vault-card { border-bottom: 1px solid var(--line); }
+.vault-card > header { display: flex; align-items: center; gap: 8px; padding: 10px 4px; }
+.vault-toggle { flex: none; width: 30px; height: 30px; border-color: transparent; }
+.vault-title { flex: 1; min-width: 0; }
+.vault-title > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vault-name { min-width: 0; padding: 2px 4px; margin-left: -4px; overflow: hidden; border: 0; border-radius: 5px; background: none; color: var(--text); font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+.vault-name:hover { background: var(--panel-2); }
+.vault-title .tile-name-input { min-width: 0; height: 28px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--panel); color: var(--text); font-size: 14px; }
+.vault-badge { flex: none; padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 5px; color: var(--muted); font-size: 11.5px; }
+.vault-title small { display: block; overflow: hidden; margin-top: 2px; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.vault-actions { display: flex; flex: none; gap: 6px; }
+.vault-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 4px 4px 20px 42px; }
+
+.vault-sections { display: flex; gap: 4px; justify-self: start; }
+.vault-sections button { min-height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+.vault-sections button:hover { color: var(--text); }
+.vault-sections button[aria-pressed='true'] { border-color: var(--line-strong); background: var(--panel-3); color: var(--text); }
+
+.vault-files, .vault-users, .vault-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.vault-files-tools, .vault-give { display: flex; gap: 8px; }
+.vault-search { position: relative; flex: 1; min-width: 0; }
+.vault-search svg { position: absolute; top: 50%; left: 10px; color: var(--muted); transform: translateY(-50%); pointer-events: none; }
+:root .tower .vault-search input.text-input { width: 100%; padding-left: 32px; font-size: 13px; }
+.vault-give > .text-input { flex: 1; min-width: 0; font-size: 13px; }
+.vault-give .btn { flex: none; }
+.vault-file-list, .vault-hits { max-height: 380px; overflow-y: auto; }
+.vault-file-list li { display: flex; align-items: center; gap: 8px; border-radius: 6px; }
+.vault-file-list li:hover { background: var(--panel-2); }
+.vault-file { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 36px; padding: 4px 8px; border: 0; background: none; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
+.vault-file svg { flex: none; color: var(--muted); }
+.vault-file strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.vault-file span { flex: 1 0 auto; max-width: 45%; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.vault-file-list .btn-small { min-height: 28px; padding-block: 2px; }
+.vault-hits button { display: grid; gap: 2px; width: 100%; padding: 9px 8px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.vault-hits button:hover { background: var(--panel-2); }
+.vault-hits strong { font-size: 13px; font-weight: 600; }
+.vault-hits span { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.vault-users li { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; }
+.vault-users li span { min-width: 0; overflow-wrap: anywhere; }
+.vault-users li svg { flex: none; color: var(--muted); }
+.vault-users .icon-btn { width: 26px; height: 26px; border-color: transparent; }
+
+.vault-form > label:not(.vault-check) { display: grid; gap: 6px; font-size: 13px; }
+.vault-form .vault-hint { margin: 0; }
+.vault-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; }
+.vault-check input { width: 16px; height: 16px; accent-color: var(--green); }
+.vault-found { display: grid; gap: 4px; }
+.vault-found > span { color: var(--muted); font-size: 12.5px; }
+.vault-found button { display: grid; gap: 1px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; }
+.vault-found button:hover { background: var(--panel-3); }
+.vault-found strong { font-size: 13.5px; font-weight: 600; }
+.vault-found small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.detail-vault { display: grid; gap: 6px; color: var(--text-2); font-size: 12px; }
+
+.modal.vault-preview { width: min(780px, 100%); }
+.vault-preview .modal-body { max-height: min(70vh, 720px); overflow-y: auto; }
+.vault-preview .vault-path { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.vault-preview section p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.vault-preview h3 { margin: 18px 0 6px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+
+@media (max-width: 760px) {
+  .vaults > header, .vault-files-tools, .vault-give { flex-wrap: wrap; }
+  .vault-card > header { flex-wrap: wrap; }
+  .vault-title { flex-basis: calc(100% - 46px); }
+  .vault-actions { flex-wrap: wrap; padding-left: 38px; }
+  .vault-body { padding-left: 4px; }
+  .vault-give > .text-input, .vault-search { flex-basis: 100%; }
+  .vault-sections button { min-height: 40px; }
+}

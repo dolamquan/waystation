@@ -10,9 +10,9 @@ import './architect-chat.css';
 export type WorkflowSnapshot = ArchitectureSnapshot & { agent?: Agent; events?: AgentEvent[] };
 
 const STARTER_PROMPTS = [
-  { icon: 'shield', text: 'Add a human approval before the final response' },
+  { icon: 'approval', text: 'Add a human approval before the final response' },
   { icon: 'alert', text: 'Where could this workflow fail?' },
-  { icon: 'book', text: 'Add a shared memory for the agents' },
+  { icon: 'database', text: 'Add a shared memory for the agents' },
   { icon: 'search', text: 'Give the agent web search and explain when it should use it' },
 ] as const;
 const MAX_TEXTAREA_PX = 200;
@@ -68,6 +68,8 @@ export function ArchitectChat({ snapshot, selection, selectionLabel, hidden, pen
   const [sent, setSent] = useState<{ text: string; at: number }>();
   const [chatError, setChatError] = useState('');
   const [modelOpen, setModelOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const doc = snapshot.document;
   const url = `/api/architectures/${encodeURIComponent(doc.id)}`;
@@ -88,26 +90,36 @@ export function ArchitectChat({ snapshot, selection, selectionLabel, hidden, pen
 
   const send = async () => {
     const message = text.trim();
-    if (!message || sending || busy) return;
-    setSending(true); setChatError(''); setSent({ text: message, at: Date.now() }); setText(''); setModelOpen(false);
+    if (!message || sending || busy || clearing) return;
+    setSending(true); setChatError(''); setSent({ text: message, at: Date.now() }); setText(''); setModelOpen(false); setConfirmClear(false);
     try {
       await request('POST', `${url}/chat`, { text: message, vendor, model: model || undefined, selection });
       onSnapshot(await request<WorkflowSnapshot>('GET', url));
     } catch (e) { setChatError((e as Error).message); setSent(undefined); setText(message); }
     finally { setSending(false); }
   };
+  const clear = async () => {
+    setClearing(true); setChatError('');
+    try { onSnapshot(await request<WorkflowSnapshot>('POST', `${url}/chat/clear`, {})); setSent(undefined); setConfirmClear(false); textarea.current?.focus(); }
+    catch (e) { setChatError((e as Error).message); }
+    finally { setClearing(false); }
+  };
   const usePrompt = (prompt: string) => { setText(prompt); requestAnimationFrame(() => { textarea.current?.focus(); textarea.current?.setSelectionRange(prompt.length, prompt.length); }); };
   const stop = () => { if (snapshot.agentId) void api.interrupt(snapshot.agentId).catch(e => setChatError((e as Error).message)); };
 
   return <section className="arch-chat ac-panel" aria-label="Workflow architect" hidden={hidden}>
     <header className="ac-head">
-      <span className={`ac-mark ac-${state}`} aria-hidden="true"><Icon name="sparkle" size={15} /></span>
       <div className="ac-head-text">
-        <strong>Architect</strong>
+        <strong className="arch-sr-only">Architect</strong>
         <span className={`ac-state ac-${state}`} role="status"><i aria-hidden="true" />{STATE_LABEL[state]}{agent && state !== 'new' ? ` · ${agent.vendor}` : ''}</span>
       </div>
+      {snapshot.agentId && <button type="button" className="icon-btn ac-head-btn" onClick={() => setConfirmClear(true)} disabled={sending || clearing || confirmClear} aria-label="Clear conversation" title="Clear conversation"><Icon name="trash" size={14} /></button>}
       {snapshot.agentId && <button type="button" className="icon-btn ac-head-btn" onClick={() => onOpenAgent(snapshot.agentId!)} aria-label="Open architect session details" title="Session details"><Icon name="expand" size={14} /></button>}
     </header>
+    {confirmClear && snapshot.agentId && <div className="ac-clear" role="alertdialog" aria-label="Clear this conversation" aria-describedby="ac-clear-text" onKeyDown={e => { if (e.key === 'Escape' && !clearing) { e.stopPropagation(); setConfirmClear(false); } }}>
+      <p id="ac-clear-text">Clear this conversation?{busy ? ' The architect is still working and will be stopped.' : ''} Your workflow and its undo history stay as they are.</p>
+      <div className="ac-held-actions"><button type="button" className="btn btn-small" onClick={() => setConfirmClear(false)} disabled={clearing} autoFocus>Cancel</button><button type="button" className="btn btn-small btn-danger" onClick={() => void clear()} disabled={clearing}><Icon name="trash" size={14} />{clearing ? 'Clearing…' : 'Clear'}</button></div>
+    </div>}
     <div className="ac-scope" title={`Workflow revision ${doc.revision}`}>
       <Icon name={selection ? 'cursor' : 'grid'} size={13} />
       <span>{selection ? <>Focused on <strong>{selectionLabel ?? 'the selection'}</strong></> : 'Sees the whole workflow'}</span>
@@ -116,7 +128,6 @@ export function ArchitectChat({ snapshot, selection, selectionLabel, hidden, pen
     {snapshot.agentId || sent
       ? <ArchitectTranscript events={events} pendingPrompt={recorded ? undefined : sent?.text} thinking={thinking} approval={held && <HeldCall key={held.id} item={held} onError={setChatError} />} />
       : <div className="ac-intro">
-        <span className="ac-intro-mark" aria-hidden="true"><Icon name="sparkle" size={20} /></span>
         <h3>Design the workflow with the architect</h3>
         <p>Ask about handoffs, failure paths or a missing step. The architect reads the diagram before it changes anything, asks before every edit, and every change can be undone.</p>
         <ul className="ac-starters">{STARTER_PROMPTS.map(prompt => <li key={prompt.text}><button type="button" onClick={() => usePrompt(prompt.text)}><Icon name={prompt.icon} size={14} /><span>{prompt.text}</span><Icon name="arrow" size={13} /></button></li>)}</ul>
@@ -132,12 +143,12 @@ export function ArchitectChat({ snapshot, selection, selectionLabel, hidden, pen
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="ac-box-foot">
           {canChoose
-            ? <button type="button" className="ac-chip" aria-expanded={modelOpen} aria-controls="ac-model" onClick={() => setModelOpen(o => !o)}><Icon name="activity" size={13} /><span>{providerLabel}{model ? ` · ${model}` : ''}</span><Icon name="chevronDown" size={12} /></button>
-            : <span className="ac-chip ac-chip-static" title="The model is fixed for this session. End the session to switch."><Icon name="activity" size={13} /><span>{agent?.vendor}{agent?.model ? ` · ${agent.model}` : ''}</span></span>}
+            ? <button type="button" className="ac-chip" aria-expanded={modelOpen} aria-controls="ac-model" onClick={() => setModelOpen(o => !o)}><Icon name="agent" size={13} /><span>{providerLabel}{model ? ` · ${model}` : ''}</span><Icon name="chevronDown" size={12} /></button>
+            : <span className="ac-chip ac-chip-static" title="The model is fixed for this session. End the session to switch."><Icon name="agent" size={13} /><span>{agent?.vendor}{agent?.model ? ` · ${agent.model}` : ''}</span></span>}
           <span className="ac-hint" aria-hidden="true"><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line</span>
           {busy
             ? <button type="button" className="ac-send ac-stop" onClick={stop} aria-label="Stop the architect" title="Stop"><span aria-hidden="true" /></button>
-            : <button type="submit" className="ac-send" disabled={sending || !text.trim()} aria-label={sending ? 'Sending' : 'Send message'} title="Send"><Icon name="send" size={15} /></button>}
+            : <button type="submit" className="ac-send" disabled={sending || clearing || !text.trim()} aria-label={sending ? 'Sending' : 'Send message'} title="Send"><Icon name="send" size={15} /></button>}
         </div>
         {modelOpen && canChoose && <div id="ac-model" className="ac-model">
           <label>Provider<select className="text-input" value={vendor} onChange={e => { setVendor(e.target.value); setModel(''); }}>{providers.providers.map(p => <option value={p.id} key={p.id} disabled={p.available === false}>{p.label}{p.available === false ? ' (unavailable)' : ''}</option>)}</select></label>

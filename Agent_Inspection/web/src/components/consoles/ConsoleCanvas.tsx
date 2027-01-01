@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import type { AgentEvent, ConsoleInfo, ConsoleKind } from '../../api.ts';
+import type { AgentEvent, ConsoleInfo, ConsoleKind, PendingInterception } from '../../api.ts';
 import { Icon } from '../Icon.tsx';
 import {
   bringToFront, clampRect, fitAll, freePlacement, loadCanvas, markUpgraded, moveRect, panViewport, reconcile, resizeRect, saveCanvas,
@@ -7,6 +7,7 @@ import {
   DEFAULT_VIEWPORT, MAX_ZOOM, TILE_HEIGHT, TILE_WIDTH, type CanvasState, type Point, type Rect, type Viewport,
 } from './canvasLayout.ts';
 import { LocalTileBody, LocalTileHeader } from './CanvasLocalTile.tsx';
+import type { OpenConsoleOptions } from './TileChooser.tsx';
 import { isTileKey, tileKey as localTileKey, tileLabel, tilesFor, type LocalTile } from './canvasTiles.ts';
 import { OrchestratorPanel } from './OrchestratorPanel.tsx';
 import { OrchestratorLinkLayer, orchestratorTone } from './OrchestratorLinkLayer.tsx';
@@ -14,12 +15,16 @@ import { orchestratorLinks } from './orchestratorLinks.ts';
 import { OrchestratorConnectLayer } from './OrchestratorConnectLayer.tsx';
 import { buildRoster, type Wired } from './orchestration.ts';
 import { ALL_PROJECTS } from './ProjectStrip.tsx';
+import { itemFolderKey, UNASSIGNED_KEY } from './boardFolders.ts';
+import { projectGraph, type GraphCluster } from './projectGraph.ts';
+import { ProjectGraphLayer } from './ProjectGraphLayer.tsx';
 import { useCanvasTiles } from './useCanvasTiles.ts';
 import type { CanvasReveal } from '../../../../shared/canvasReveal.ts';
 import './consoleCanvas.css';
 import { ConsoleHeader } from './ConsoleHeader.tsx';
 import { BoardItemBody } from './BoardItemBody.tsx';
-import { itemName, itemStatus, type BoardItem } from './boardItems.ts';
+import { itemAgentId, itemName, itemStatus, type BoardItem } from './boardItems.ts';
+import { REVIEW_PANEL_GAP, REVIEW_PANEL_MIN_HEIGHT, ReviewSidePanel } from './ReviewSidePanel.tsx';
 import { addGroup, groupFrame, type CanvasGroup } from './canvasGroups.ts';
 import { keysInMarquee, marqueeRect, moveTogether } from './canvasMarquee.ts';
 import { CanvasDock } from './CanvasDock.tsx';
@@ -36,6 +41,13 @@ const NOTE_PREFIX = 'note:';
 const noteKey = (id: string): string => NOTE_PREFIX + id;
 const isNoteKey = (key: string): boolean => key.startsWith(NOTE_PREFIX);
 const noteIdOf = (key: string): string => key.slice(NOTE_PREFIX.length);
+/** A copy of the set with `id` in it or not. */
+const toggled = (set: ReadonlySet<string>, id: string, present: boolean): ReadonlySet<string> => {
+  if (set.has(id) === present) return set;
+  const next = new Set(set);
+  if (present) next.add(id); else next.delete(id);
+  return next;
+};
 import { PlanningLayer } from './PlanningLayer.tsx';
 import { markRevealHandled, revealHandled } from './canvasReveals.ts';
 import './canvasLive.css';
@@ -69,6 +81,23 @@ function dotStep(zoom: number): number {
 
 type Gesture =(dx: number, dy: number) => void;
 
+/** A project for the All projects graph: the strip's key and name. */
+export interface CanvasProject { readonly key: string; readonly name: string }
+
+/** Every project with what is on it, in strip order; tiles from a project not on the strip get a cluster of their own. */
+function overviewClusters(projects: readonly CanvasProject[], items: readonly BoardItem[], tiles: readonly LocalTile[]): GraphCluster[] {
+  const members = new Map<string, readonly string[]>();
+  const add = (project: string, key: string) => members.set(project, [...(members.get(project) ?? []), key]);
+  items.forEach((item) => add(itemFolderKey(item), item.key));
+  tiles.forEach((tile) => add(tile.project, localTileKey(tile.id)));
+  const known = new Set(projects.map((project) => project.key));
+  const fallbackName = (key: string) => (key === ALL_PROJECTS ? 'Canvas only' : key === UNASSIGNED_KEY ? 'Unassigned' : key);
+  return [
+    ...projects.map((project) => ({ key: project.key, name: project.name, members: members.get(project.key) ?? [] })),
+    ...[...members.entries()].filter(([key]) => !known.has(key)).map(([key, keys]) => ({ key, name: fallbackName(key), members: keys })),
+  ];
+}
+
 /** Follows the pointer on the window until release, so a fast drag cannot outrun the element that started it. */
 function trackPointer(start: ReactPointerEvent, apply: Gesture): void {
   const { clientX, clientY } = start;
@@ -88,9 +117,20 @@ function trackPointer(start: ReactPointerEvent, apply: Gesture): void {
 
 /** The canvas keeps its own geometry (persisted separately, keyed by item key); the board only says which items exist. */
 export function ConsoleCanvas({
-  projectKey, projectName, defaultCwd, items, itemsReady = true, allKeys, now, lastEvent, notify, onFocus, onClose, onDetails, onOpenAsTerminal, groups, onGroupsChange,
+  projectKey, projectName, defaultCwd, items, itemsReady = true, allKeys, now, eventBatch, notify, onFocus, onClose, onDetails, onOpenAsTerminal, groups, onGroupsChange,
   onOpenConsole, onRename, onSpawnTeam, tileRequest, onTileRequestDone, canvasReveal, managedTeams = [], onOpenTeam,
+  projects = [], onOpenProject, pending = [], reviewing = new Set<string>(), onToggleReview,
 }: {
+  /** Tool calls held for a decision; each review tile shows its own agent's. */
+  readonly pending?: readonly PendingInterception[];
+  /** Agent ids in review mode: their changes wait for approval in the review side panel. */
+  readonly reviewing?: ReadonlySet<string>;
+  /** Review mode on or off for an agent (the switch in its review side panel). */
+  readonly onToggleReview?: (agentId: string, on: boolean) => void;
+  /** The strip's projects, for the All projects graph's hubs (names and order). */
+  readonly projects?: readonly CanvasProject[];
+  /** A hub on the All projects graph was clicked: show that project's own canvas. */
+  readonly onOpenProject?: (key: string) => void;
   /** Waystation-run teams with members on this canvas, framed around their tiles. */
   readonly managedTeams?: readonly ManagedTeamFrame[];
   /** Opens a Waystation-run team's tasks, conversation and outputs. */
@@ -101,7 +141,8 @@ export function ConsoleCanvas({
   readonly groups: readonly CanvasGroup[];
   readonly onGroupsChange: (next: readonly CanvasGroup[]) => void;
   /** Opens a console (agent or shell) for a tile; resolves with it, or undefined when it could not open (already reported). */
-  readonly onOpenConsole: (kind: ConsoleKind, cwd: string, name?: string) => Promise<ConsoleInfo | undefined>;
+  /** Throws with the daemon's reason when the console cannot be opened. */
+  readonly onOpenConsole: (kind: ConsoleKind, cwd: string, name?: string, options?: OpenConsoleOptions) => Promise<ConsoleInfo>;
   /** Renames a console or agent tile (local tiles rename themselves). */
   readonly onRename: (item: BoardItem, name: string) => Promise<void>;
   readonly onSpawnTeam: () => void;
@@ -119,7 +160,7 @@ export function ConsoleCanvas({
   /** Every live item key, so other projects keep their geometry while this one is shown. */
   readonly allKeys: readonly string[];
   readonly now: number;
-  readonly lastEvent: AgentEvent | undefined;
+  readonly eventBatch: readonly AgentEvent[];
   readonly notify: (text: string, kind?: 'ok' | 'error') => void;
   readonly onFocus: (item: BoardItem) => void;
   readonly onClose: (item: BoardItem) => void;
@@ -154,13 +195,26 @@ export function ConsoleCanvas({
   useEffect(() => { setNoteSelection([]); }, [projectKey]);
   const canvasKeys = [...allKeys, ...localTiles.tiles.map((tile) => localTileKey(tile.id))];
   const shownKeys = [...items.map((item) => item.key), ...tilesHere.map((tile) => localTileKey(tile.id))];
+  const preferred = placements;
+  /** Review side panels the operator opened, ones closed while review mode is on, and ones widened. */
+  const [panelsOpen, setPanelsOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [panelsClosed, setPanelsClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const [panelsWide, setPanelsWide] = useState<ReadonlySet<string>>(() => new Set());
   const idsKey = `${projectKey}|${canvasKeys.join('|')}|${shownKeys.join('|')}`;
   const inventoryReady = itemsReady && localTiles.loaded;
-  const scopeRef = useRef({ all: canvasKeys, shown: shownKeys, preferred: placements, ready: inventoryReady });
-  scopeRef.current = { all: canvasKeys, shown: shownKeys, preferred: placements, ready: inventoryReady };
-  const state = reconcile(saved, canvasKeys, shownKeys, placements, inventoryReady);
+  const scopeRef = useRef({ all: canvasKeys, shown: shownKeys, preferred, ready: inventoryReady });
+  scopeRef.current = { all: canvasKeys, shown: shownKeys, preferred, ready: inventoryReady };
+  const state = reconcile(saved, canvasKeys, shownKeys, preferred, inventoryReady);
   const latestState = useRef(state); latestState.current = state;
   const viewport = viewportFor(state, projectKey);
+  /**
+   * All projects is a graph, not one shared board: a hub per project with its tiles around it. The layout is derived
+   * (never saved), so tiles cannot be moved or resized here; each project's own canvas keeps its arrangement.
+   */
+  const isOverview = projectKey === ALL_PROJECTS;
+  const graph = isOverview ? projectGraph(overviewClusters(projects, items, tilesHere)) : undefined;
+  const shownRects = graph?.rects ?? state.rects;
+  const graphSignature = graph ? Object.keys(graph.rects).join('|') : '';
 
   /** Always applies to geometry reconciled against the live console list, so a stale update cannot resurrect a closed tile. */
   const update = useCallback((change: (current: CanvasState) => CanvasState) => {
@@ -213,7 +267,7 @@ export function ConsoleCanvas({
     const onWheel = (event: WheelEvent) => {
       // Plain wheel over any tile scrolls that tile (terminal scrollback or an agent's feed). Zooming from there
       // shrank the whole canvas to a sliver while the user only meant to read back.
-      const overTile = event.target instanceof Element && event.target.closest('.canvas-tile, .planning-node, .planning-share, .planning-palette') !== null;
+      const overTile = event.target instanceof Element && event.target.closest('.canvas-tile, .review-panel, .planning-node, .planning-share, .planning-palette') !== null;
       if (overTile && !event.ctrlKey) return;
       event.preventDefault();
       const box = element.getBoundingClientRect();
@@ -262,8 +316,8 @@ export function ConsoleCanvas({
     const view = viewport;
     // Every tile and every planning object (notes, text, shapes, images, drawings) can be selected to move together;
     // only the sessions among them can become a team.
-    const rects = { ...state.rects, ...noteRects };
-    const keys = [...shownKeys, ...Object.keys(noteRects)];
+    const rects = { ...shownRects, ...noteRects };
+    const keys = [...(isOverview ? [] : shownKeys), ...Object.keys(noteRects)];
     setSelected(before);
     setNoteSelection(notesBefore);
     setMarquee(marqueeRect(start, 0, 0));
@@ -340,6 +394,7 @@ export function ConsoleCanvas({
   const startDrag = (event: ReactPointerEvent, id: string) => {
     // Buttons act, and a name being edited takes the pointer for its text; neither starts a drag.
     if (event.button !== 0 || (event.target as Element).closest('button, input')) return;
+    if (isOverview) return; // The graph's layout is derived: tiles stay where it puts them.
     if (event.shiftKey) { event.preventDefault(); toggleSelected(id); return; }
     const origin = state.rects[id];
     if (!origin) return;
@@ -359,7 +414,7 @@ export function ConsoleCanvas({
   };
   const startResize = (event: ReactPointerEvent, id: string) => {
     const origin = state.rects[id];
-    if (event.button !== 0 || !origin) return;
+    if (isOverview || event.button !== 0 || !origin) return;
     event.preventDefault();
     event.stopPropagation();
     trackPointer(event, (dx, dy) => setRect(id, () => resizeRect(origin, dx / viewport.zoom, dy / viewport.zoom)));
@@ -371,19 +426,19 @@ export function ConsoleCanvas({
       ArrowLeft: [-KEY_STEP, 0], ArrowRight: [KEY_STEP, 0], ArrowUp: [0, -KEY_STEP], ArrowDown: [0, KEY_STEP],
     };
     const delta = arrows[event.key];
-    if (!delta) return;
+    if (!delta || isOverview) return;
     event.preventDefault();
     if (!event.shiftKey && selected.has(id) && selectionSize > 1) { moveSelection(selectionOrigins(), delta[0], delta[1], true); return; }
     setRect(id, (rect) => (event.shiftKey ? resizeRect(rect, delta[0], delta[1]) : moveRect(rect, delta[0], delta[1])));
   };
   const stageKey = (event: KeyboardEvent) => {
     const target = event.target as Element;
-    if (target.closest('.terminal-pane, .browser-page') || target.closest('input, textarea, select, [role="dialog"]')) return; // typing into a page or terminal is not a zoom command
+    if (target.closest('.terminal-pane, .browser-page, .review-panel') || target.closest('input, textarea, select, [contenteditable="true"], .rich-toolbar, [role="dialog"]')) return; // typing into a page or terminal is not a zoom command
     if (event.key === '+' || event.key === '=') zoomBy(BUTTON_ZOOM, stageCenter());
     else if (event.key === '-' || event.key === '_') zoomBy(1 / BUTTON_ZOOM, stageCenter());
     else if (event.key === '0') changeView(() => DEFAULT_VIEWPORT);
     else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
-      setSelected(new Set(shownKeys.filter((key) => state.rects[key])));
+      setSelected(new Set(isOverview ? [] : shownKeys.filter((key) => state.rects[key])));
       setNoteSelection(planning.doc.nodes.map((node) => node.id));
     }
     else if (event.key === 'Escape' && selectionSize > 0) clearSelection();
@@ -394,14 +449,15 @@ export function ConsoleCanvas({
   const fit = () => update((current) => {
     const size = stageSize();
     const left = size.width < 600 ? 40 : 100;
-    const fitted = fitAll([...scopeRef.current.shown.flatMap((id) => current.rects[id] ?? []), ...planning.doc.nodes.filter((node) => node.kind !== 'link')],
+    const placed = graph?.rects ?? current.rects;
+    const fitted = fitAll([...scopeRef.current.shown.flatMap((id) => placed[id] ?? []), ...planning.doc.nodes.filter((node) => node.kind !== 'link')],
       { width: Math.max(1, size.width - left), height: Math.max(1, size.height - 80) });
     return setViewport(current, projectKey, { ...fitted, panX: fitted.panX + left, panY: fitted.panY + 80 });
   });
   const showRect = (rect: Rect) => update((current) => setViewport(current, projectKey, fitAll([rect], stageSize())));
   /** Fills the stage with one tile, zooming in past 100% if there is room: the quick way to read a single session. */
   const zoomToTile = (id: string) => update((current) => {
-    const rect = current.rects[id];
+    const rect = (graph?.rects ?? current.rects)[id];
     return rect ? setViewport(current, projectKey, fitAll([rect], stageSize(), MAX_ZOOM)) : current;
   });
   const revealed = useRef<string | undefined>(undefined);
@@ -416,6 +472,12 @@ export function ConsoleCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvasReveal, projectKey, idsKey]);
   const tidy = () => update(tidied);
+  // The graph lays itself out, so frame it whenever its set of tiles changes (and on opening All projects).
+  useEffect(() => {
+    if (graphSignature && inventoryReady) fit();
+    // fit reads this render's graph; only a change in what the graph holds should refit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graphSignature, inventoryReady]);
 
   /**
    * A blank tile: centred on `at` (a world point, from a double-click), or in the first free grid slot and brought into
@@ -454,11 +516,10 @@ export function ConsoleCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tileRequest]);
   /** The tile becomes a console: the console takes the tile's place on the canvas once the daemon lists it. */
-  const openFromTile = async (id: string, kind: ConsoleKind, cwd: string, name?: string): Promise<boolean> => {
+  const openFromTile = async (id: string, kind: ConsoleKind, cwd: string, name?: string, options?: OpenConsoleOptions): Promise<boolean> => {
     const rect = state.rects[localTileKey(id)];
     const keepTile = localTiles.tiles.some(tile => tile.id === id && tile.kind === 'worktree');
-    const opened = await onOpenConsole(kind, cwd, name);
-    if (!opened) return false;
+    const opened = await onOpenConsole(kind, cwd, name, options);
     if (rect) setPlacements((current) => ({ ...current, [`console:${opened.id}`]: keepTile ? { ...rect, x: rect.x + rect.width + 32 } : rect }));
     if (!keepTile) localTiles.remove(id);
     setActiveId(`console:${opened.id}`);
@@ -480,18 +541,18 @@ export function ConsoleCanvas({
   const selectedHere = shownKeys.filter((key) => selected.has(key));
   /** Orchestrator tiles here; each directs only the teams and agents wired to it with Connect. */
   const orchestratorsHere = tilesHere.filter((tile) => tile.kind === 'orchestrator');
-  const framesHere = groups.flatMap((group) => {
+  const framesHere = isOverview ? [] : groups.flatMap((group) => {
     if (!group.members.some((key) => shownKeys.includes(key))) return [];
     const box = groupFrame(group, state.rects);
     return box ? [{ id: group.id, frame: box }] : [];
   });
-  const links = orchestratorLinks(orchestratorsHere.map((tile) => ({ key: localTileKey(tile.id), ...wiredOf(tile) })), framesHere, state.rects);
+  const links = orchestratorLinks(orchestratorsHere.map((tile) => ({ key: localTileKey(tile.id), ...wiredOf(tile) })), framesHere, shownRects);
   const connectingTile = orchestratorsHere.find((tile) => tile.id === connecting);
   /** In Connect mode: every agent tile on the stage, and every team frame with an agent in it. */
   const connectTargets = () => {
     const roster = buildRoster(items, groups, {}, now);
     const agents = [...roster.teams.flatMap((team) => team.members), ...roster.solos]
-      .flatMap((agent) => (state.rects[agent.key] && shownKeys.includes(agent.key) ? [{ id: agent.key, name: agent.name, rect: state.rects[agent.key]! }] : []));
+      .flatMap((agent) => (shownRects[agent.key] && shownKeys.includes(agent.key) ? [{ id: agent.key, name: agent.name, rect: shownRects[agent.key]! }] : []));
     const teams = framesHere.flatMap((frame) => {
       const team = roster.teams.find((candidate) => candidate.id === frame.id);
       return team ? [{ id: team.id, name: team.name, rect: frame.frame }] : [];
@@ -509,9 +570,35 @@ export function ConsoleCanvas({
   const agentsHere = agentConsoles(items);
   const runningHere = items.flatMap((item) => (item.console?.state === 'running' ? [item.console] : []));
   const percent = Math.round(viewport.zoom * 100);
+  const heldFor = (agentId: string) => pending.filter((entry) => entry.agentId === agentId);
+  /** Open when asked for, while review mode is on (unless closed), and always while a change waits for a decision. */
+  const panelShown = (agentId: string): boolean =>
+    panelsOpen.has(agentId) || heldFor(agentId).length > 0 || (reviewing.has(agentId) && !panelsClosed.has(agentId));
+  const openPanel = (agentId: string) => {
+    setPanelsOpen((current) => toggled(current, agentId, true));
+    setPanelsClosed((current) => toggled(current, agentId, false));
+  };
+  const closePanel = (agentId: string) => {
+    setPanelsOpen((current) => toggled(current, agentId, false));
+    setPanelsClosed((current) => toggled(current, agentId, true));
+  };
+  /** Review mode can hold Claude Code only: Codex and shells cannot be paused before a change. */
+  const reviewMode = (item: BoardItem, agentId: string, on: boolean) => {
+    const isClaude = item.console ? item.console.kind === 'claude' : item.agent?.vendor === 'claude';
+    if (on && !isClaude) { notify('Approving each change works for Claude Code agents. Changes is still available for this one.', 'error'); return; }
+    if (on) openPanel(agentId);
+    onToggleReview?.(agentId, on);
+  };
+  /** The title-bar Review button: opens or closes the agent's review side panel. */
+  const reviewButton = (item: BoardItem) => {
+    const agentId = itemAgentId(item);
+    if (!agentId) return undefined;
+    const open = panelShown(agentId);
+    return { on: reviewing.has(agentId), open, waiting: heldFor(agentId).length, onToggle: () => (open ? closePanel(agentId) : openPanel(agentId)) };
+  };
   /** A tile on the stage: title bar (drag, double-click to zoom, Shift-click to select), body, resize grip. */
   const frame = (key: string, name: string, header: ReactNode, body: ReactNode, tone?: string, status?: string) => {
-    const rect = state.rects[key];
+    const rect = shownRects[key];
     if (!rect) return null;
     const tileClass = ['console-tile', 'canvas-tile', key === activeId && 'canvas-tile-on', selected.has(key) && 'canvas-tile-selected',
       tone && 'canvas-tile-orchestrator'].filter(Boolean).join(' ');
@@ -527,8 +614,8 @@ export function ConsoleCanvas({
         {header}
       </div>
       {body}
-      <button className="canvas-resize" aria-label={`Resize ${name}`} title="Drag to resize"
-        onPointerDown={(event) => startResize(event, key)} onKeyDown={(event) => tileKey(event, key)} />
+      {!isOverview && <button className="canvas-resize" aria-label={`Resize ${name}`} title="Drag to resize"
+        onPointerDown={(event) => startResize(event, key)} onKeyDown={(event) => tileKey(event, key)} />}
     </article>;
   };
   const backdrop = {
@@ -543,17 +630,30 @@ export function ConsoleCanvas({
       // A middle-button press would otherwise start the browser's autoscroll instead of panning.
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
       role="region" aria-label="Interactive canvas. Plan with notes, images and drawings beside your agents. Drag across empty space to select tiles, hold Space and drag (or drag with the middle button) to pan, and scroll to zoom.">
+      {graph && <ProjectGraphLayer graph={graph} viewport={viewport} onOpenProject={onOpenProject} />}
       <OrchestratorLinkLayer links={links} viewport={viewport} />
       {connectingTile && <OrchestratorConnectLayer name={tileLabel(connectingTile)} tone={orchestratorTone(orchestratorsHere.indexOf(connectingTile))}
         wired={wiredOf(connectingTile)} {...connectTargets()} viewport={viewport}
         onChange={(wired) => localTiles.setWiring(connectingTile.id, wired)} onDone={() => setConnecting(undefined)} />}
-      <TeamLayer ready={inventoryReady} groups={groups} onGroupsChange={onGroupsChange} items={items} rects={state.rects} viewport={viewport} update={update}
-        showRect={showRect} trackPointer={trackPointer} notify={notify} onHandoff={(from) => setHandoff({ from })} />
-      {onOpenTeam && <ManagedTeamLayer teams={managedTeams} rects={state.rects} viewport={viewport} update={update} trackPointer={trackPointer} onOpenTeam={onOpenTeam} />}
+      {!isOverview && <TeamLayer ready={inventoryReady} groups={groups} onGroupsChange={onGroupsChange} items={items} rects={state.rects} viewport={viewport} update={update}
+        showRect={showRect} trackPointer={trackPointer} notify={notify} onHandoff={(from) => setHandoff({ from })} />}
+      {!isOverview && onOpenTeam && <ManagedTeamLayer teams={managedTeams} rects={state.rects} viewport={viewport} update={update} trackPointer={trackPointer} onOpenTeam={onOpenTeam} />}
       {items.map((item) => { const status = itemStatus(item, now); return frame(item.key, itemName(item),
         <ConsoleHeader item={item} status={status} focused={false} onFocus={() => onFocus(item)} onClose={() => onClose(item)}
-          onDetails={onDetails} onOpenAsTerminal={onOpenAsTerminal} onRename={onRename} />,
-        <BoardItemBody item={item} lastEvent={lastEvent} notify={notify} scale={viewport.zoom} />, undefined, status); })}
+          onDetails={onDetails} onOpenAsTerminal={onOpenAsTerminal} onRename={onRename} review={reviewButton(item)} />,
+        <BoardItemBody item={item} eventBatch={eventBatch} notify={notify} scale={viewport.zoom} />, undefined, status); })}
+      {!isOverview && items.map((item) => {
+        const agentId = itemAgentId(item);
+        const rect = shownRects[item.key];
+        if (!agentId || !rect || !panelShown(agentId)) return null;
+        return <ReviewSidePanel key={`review:${agentId}`} agentId={agentId} name={itemName(item)} held={heldFor(agentId)} reviewOn={reviewing.has(agentId)}
+          now={now} notify={notify} wide={panelsWide.has(agentId)} onWide={(wide) => setPanelsWide((current) => toggled(current, agentId, wide))}
+          onReviewMode={(on) => reviewMode(item, agentId, on)} onClose={() => closePanel(agentId)} onActivate={() => raise(item.key)}
+          placement={{
+            left: (rect.x + rect.width + REVIEW_PANEL_GAP) * viewport.zoom + viewport.panX, top: rect.y * viewport.zoom + viewport.panY,
+            height: Math.max(rect.height, REVIEW_PANEL_MIN_HEIGHT), zoom: viewport.zoom, zIndex: state.order.indexOf(item.key) + 1,
+          }} />;
+      })}
       {tilesHere.map((tile) => {
         const orchestratorIndex = orchestratorsHere.indexOf(tile);
         const body = tile.kind === 'orchestrator'
@@ -561,7 +661,7 @@ export function ConsoleCanvas({
             onShow={zoomToTile} wired={wiredOf(tile)} onWiringChange={(wired) => localTiles.setWiring(tile.id, wired)}
             connecting={connecting === tile.id} onConnect={() => setConnecting((current) => (current === tile.id ? undefined : tile.id))}
             onSpawn={() => spawnFor(tile)} />
-          : <LocalTileBody tile={tile} defaultCwd={defaultCwd} onOpenConsole={(kind, cwd, name) => openFromTile(tile.id, kind, cwd, name)}
+          : <LocalTileBody tile={tile} defaultCwd={defaultCwd} onOpenConsole={(kind, cwd, name, options) => openFromTile(tile.id, kind, cwd, name, options)}
             onShowPage={(url, name) => localTiles.showPage(tile.id, url, name)} onShowFile={(root, path, name) => localTiles.showFile(tile.id, root, path, name)}
             onOrchestrate={(name) => localTiles.orchestrate(tile.id, name)} onWorktree={(root, path, name) => localTiles.showWorktree(tile.id, root, path, name)} />;
         return frame(localTileKey(tile.id), tileLabel(tile),
@@ -571,7 +671,7 @@ export function ConsoleCanvas({
       <PlanningLayer key={projectKey} board={planning} viewport={viewport} stage={stage} items={items} hasLocalTiles={tilesHere.length > 0} notify={notify}
         onNewConsole={() => newTile()} onPan={startPan} trackPointer={trackPointer}
         selected={noteSelection} setSelected={setNoteSelection} onDragSelection={dragFromNote}
-        occupied={[...items.map((item) => item.key), ...tilesHere.map((tile) => localTileKey(tile.id))].flatMap((key) => state.rects[key] ?? [])} onShow={showRect} />
+        occupied={[...items.map((item) => item.key), ...tilesHere.map((tile) => localTileKey(tile.id))].flatMap((key) => shownRects[key] ?? [])} onShow={showRect} />
       {marquee && <div className="canvas-marquee" aria-hidden="true"
         style={{ left: marquee.x, top: marquee.y, width: marquee.width, height: marquee.height }} />}
     </div>
@@ -588,7 +688,7 @@ export function ConsoleCanvas({
       <button onClick={() => zoomBy(BUTTON_ZOOM, stageCenter())} aria-label="Zoom in" title="Zoom in (+)">+</button>
       <button onClick={() => changeView(() => DEFAULT_VIEWPORT)} aria-label="Reset view to 100%" title="Reset view (0)">1:1</button>
       <button onClick={fit} aria-label="Fit entire canvas" title="Fit ideas and sessions"><Icon name="fit" size={15} /></button>
-      <button onClick={tidy} aria-label="Tidy sessions into a grid" title="Tidy: lay every session out as a spaced grid of full-size tiles"><Icon name="grid" size={15} /></button>
+      {!isOverview && <button onClick={tidy} aria-label="Tidy sessions into a grid" title="Tidy: lay every session out as a spaced grid of full-size tiles"><Icon name="grid" size={15} /></button>}
     </div>
   </div>;
 }

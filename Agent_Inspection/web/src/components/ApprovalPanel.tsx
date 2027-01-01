@@ -2,6 +2,18 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api, type Agent, type PendingInterception } from '../api.ts';
 import { isTypingTarget } from '../triage.ts';
+import { editPreview, HeldEditDiff } from './review/HeldEditDiff.tsx';
+
+/** A held file edit reads as a diff; every other tool shows its JSON input. */
+function HeldInput({ toolName, input }: { readonly toolName: string; readonly input: Record<string, unknown> }) {
+  const preview = editPreview(toolName, input);
+  const json = <pre className="code-view">{JSON.stringify(input, null, 2)}</pre>;
+  if (!preview) return json;
+  return <>
+    <HeldEditDiff preview={preview} />
+    <details className="held-diff-raw"><summary>Raw tool input</summary>{json}</details>
+  </>;
+}
 
 interface ApprovalPanelProps {
   readonly pending: PendingInterception[];
@@ -218,9 +230,7 @@ function ApprovalItem({ item, agent, notify, focused }: ApprovalItemProps) {
       </header>
       {mode === 'edit' ? (
         <textarea className="code-input" value={edited} onChange={(e) => setEdited(e.target.value)} rows={8} spellCheck={false} aria-label="Edit tool input JSON" autoFocus={focused} />
-      ) : (
-        <pre className="code-view">{JSON.stringify(item.input, null, 2)}</pre>
-      )}
+      ) : <HeldInput toolName={item.toolName} input={item.input} />}
       {mode === 'deny' && (
         <textarea
           className="text-input"

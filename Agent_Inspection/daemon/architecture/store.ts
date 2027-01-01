@@ -59,7 +59,20 @@ export class ArchitectureStore {
     r[opposite] = [...r[opposite], validateArchitecture(r.document)].slice(-30);
     return this.save(r, graph, 'operator');
   }
+  /** Permanently removes a workflow with its undo/redo history. Past runs keep their own copy of the definition. */
+  remove(id: unknown, revision: unknown): { agentId?: string } {
+    const r = this.record(id); this.expected(r, revision);
+    this.store.deleteRecord('architecture_documents', r.id);
+    this.store.audit('architecture_delete', r.id, { title: r.document.title, revision: r.document.revision });
+    return { agentId: r.agentId };
+  }
   attach(id: unknown, agentId: string): void { const r = this.record(id); r.agentId = agentId; this.store.saveRecord('architecture_documents', r); }
+  /** Forgets the architect session, unless a newer one was attached since the caller read it. The graph is unchanged. */
+  detach(id: unknown, agentId: string): void {
+    const { agentId: attached, ...rest } = this.record(id); if (attached !== agentId) return;
+    this.store.saveRecord('architecture_documents', rest satisfies RecordState);
+    this.store.audit('architecture_chat_clear', rest.id, { agentId });
+  }
   requireProject(id: unknown, project: string): ArchitectureSnapshot {
     const snapshot = this.get(id);
     if (folder(snapshot.document.project)?.key !== folder(project)?.key) throw new LibraryInputError('That workflow belongs to another project.');

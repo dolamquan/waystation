@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import type { ManagedLaunch, RemoteMcpServer } from './types.ts';
 import { waystationInstructions } from './waystationContext.ts';
 
@@ -39,16 +39,23 @@ export function isNativeExe(path: string): boolean {
   }
 }
 
-/** npm installs ship a native claude.exe behind a .cmd shim, which cannot be started without a shell. */
-export function resolveClaudeExe(env: NodeJS.ProcessEnv = process.env, exists: (path: string) => boolean = isNativeExe): string | undefined {
-  const searchPath = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+/**
+ * Every native Claude Code found, best guess first. npm installs ship a native claude.exe behind a .cmd shim, which
+ * cannot be started without a shell. Relative PATH entries are skipped: they would mean the agent's project folder.
+ */
+export function claudeExes(env: NodeJS.ProcessEnv = process.env, exists: (path: string) => boolean = isNativeExe): readonly string[] {
+  const searchPath = (env.PATH ?? env.Path ?? '').split(delimiter).filter((dir) => isAbsolute(dir));
   const candidates = [
     env.AGENT_TOWER_CLAUDE_EXE,
     env.APPDATA ? join(env.APPDATA, 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe') : undefined,
     env.USERPROFILE ? join(env.USERPROFILE, '.local', 'bin', 'claude.exe') : undefined,
     ...searchPath.map((dir) => join(dir, 'claude.exe')),
   ];
-  return candidates.find((candidate): candidate is string => typeof candidate === 'string' && exists(candidate));
+  return [...new Set(candidates.filter((candidate): candidate is string => typeof candidate === 'string' && exists(candidate)))];
+}
+
+export function resolveClaudeExe(env?: NodeJS.ProcessEnv, exists?: (path: string) => boolean): string | undefined {
+  return claudeExes(env, exists)[0];
 }
 
 // ---- remote MCP headers ------------------------------------------------------------------------
@@ -180,6 +187,14 @@ export function codexRemoteMcpArgs(servers: RemoteServers | undefined): string[]
   });
 }
 
+/**
+ * Flags for every interactive Codex that Waystation opens in a terminal:
+ * - `--no-alt-screen`: the alternate screen has no scrollback, so the mouse wheel could not scroll back.
+ * - `--no-daemon`: otherwise the thread runs in Codex's shared background server, which keeps it open after the
+ *   console is closed, and the closed session stays on the board as an observed one.
+ */
+export const CODEX_TERMINAL_FLAGS: readonly string[] = ['--no-alt-screen', '--no-daemon'];
+
 export function codexCliCommand(nodePath: string, entry: string, opts: {
   readonly resumeSessionId: string;
   /** `codex fork` (a new thread with the same history) instead of `codex resume`. */
@@ -194,7 +209,7 @@ export function codexCliCommand(nodePath: string, entry: string, opts: {
   return {
     command: nodePath,
     args: [
-      entry, opts.fork ? 'fork' : 'resume', checkedSessionId(opts.resumeSessionId),
+      entry, opts.fork ? 'fork' : 'resume', checkedSessionId(opts.resumeSessionId), ...CODEX_TERMINAL_FLAGS,
       '-c', `developer_instructions=${toml(waystationInstructions(opts))}`,
       ...(opts.model ? ['-m', opts.model] : []),
       ...(opts.sandbox ? ['-c', 'sandbox_mode="workspace-write"'] : []),

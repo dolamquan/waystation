@@ -3,9 +3,9 @@
 
 /* ---- Dialog shell ---- */
 :root .modal.add-tool-modal { width: min(680px, 100%); }
-.add-tool-back { margin: -6px 0 12px; }
+.add-tool-back { margin: -6px 0 12px -10px; }
 .add-tool-body { display: grid; gap: 16px; min-width: 0; }
-.add-tool-footer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
+.add-tool-footer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 20px calc(-1 * var(--modal-pad)) calc(-1 * var(--modal-pad-bottom)); padding: 14px var(--modal-pad) calc(14px + var(--modal-pad-bottom) - var(--modal-pad)); border-top: 1px solid var(--line); background: var(--bg-2); }
 .add-tool-footer small { color: var(--muted); font-size: 11px; }
 .add-tool-link { padding: 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .add-tool-link:hover { color: var(--text); }
@@ -28,7 +28,7 @@
 .add-tool-flow > p, .add-tool-flow section > p { margin: 0; }
 .add-tool-flow h4 { margin: 0 0 8px; font-size: 12px; font-weight: 550; color: var(--text-2); }
 .add-tool-flow code { font: 12px var(--mono); overflow-wrap: anywhere; }
-.add-tool-step { color: var(--muted); font-size: 11px; font-weight: 550; letter-spacing: .04em; text-transform: uppercase; }
+.add-tool-step { color: var(--muted); font-size: 12px; font-weight: 550; }
 .add-tool-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; color: var(--text-2); }
 .add-tool-field .text-input { width: 100%; }
 .add-tool-field textarea.text-input { resize: vertical; }

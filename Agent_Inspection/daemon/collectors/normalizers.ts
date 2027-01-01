@@ -17,7 +17,7 @@ const toTs = (value: unknown, fallback: number): number => {
 };
 
 /** Agent replies are what the Outputs tab shows as results, so they keep far more than other summaries. */
-const REPLY_MAX = 4000;
+export const REPLY_MAX = 4000;
 
 const make = (agentId: string, ts: number, kind: EventKind, summary: string): AgentEvent =>
   ({ agentId, ts, kind, summary });

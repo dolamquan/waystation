@@ -17,6 +17,6 @@ export function WorkspaceEmpty({ icon, title, children, action }: { icon: IconNa
 
 /** One icon per Architecture section, shared by the section tabs and each section's heading. */
 export const SECTION_ICONS = {
-  design: 'git', agents: 'sparkle', capabilities: 'grid', connections: 'link', 'app-access': 'planet',
-  environments: 'tower', secrets: 'shield', sandboxes: 'terminal', evaluation: 'check', activity: 'activity',
+  design: 'workflow', agents: 'agent', capabilities: 'tool', connections: 'plug', 'app-access': 'globe',
+  environments: 'server', secrets: 'key', sandboxes: 'terminal', evaluation: 'test', activity: 'activity',
 } as const satisfies Record<string, IconName>;

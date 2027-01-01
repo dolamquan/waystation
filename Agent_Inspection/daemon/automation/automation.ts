@@ -40,8 +40,10 @@ export class WaystationAutomation extends EventEmitter {
   capabilityMetadata?: (project: string) => unknown[];
   /** Hands work to deployed Architecture agents (list_agents, run_agent, get_agent_run). */
   agentInvoker?: AgentInvoker;
+  /** Obsidian vault tools and submit_review_findings; returns undefined for tool names it does not own. */
+  extraTools?: (name: string, args: Record<string, unknown>, grant: AutomationGrant) => Promise<unknown> | undefined;
 
-  constructor(private readonly store: TowerStore) { super(); this.canvas = new CanvasStore(store); this.architectures = new ArchitectureStore(store); this.sketches = new SketchStore(store); }
+  constructor(private readonly store: TowerStore) { super(); this.canvas = new CanvasStore(store); this.architectures = new ArchitectureStore(store); this.sketches = new SketchStore(store, (change) => this.emit('sketch', change)); }
   setEndpoint(endpoint: string): void { this.endpoint = endpoint; this.canvas.origin = endpoint; }
   /** Restrained agents get no automatic bridge; a caller that needs it (the workflow architect) uses attachBridge. */
   attachDefaults(launch: ManagedLaunch): ManagedLaunch {
@@ -108,6 +110,9 @@ export class WaystationAutomation extends EventEmitter {
       const prop = spec.inputSchema.properties[key as keyof typeof spec.inputSchema.properties] as { type?: string };
       if (prop.type && (prop.type === 'array' ? !Array.isArray(value) : typeof value !== prop.type)) throw new LibraryInputError(`Invalid argument: ${key}`);
     }
+    // Vault and review tools are not canvas tools: they act on the operator's notes or the calling agent's own review.
+    const handled = this.extraTools?.(String(name), args, grant);
+    if (handled) return handled;
     const { root, key } = this.project(args, grant);
     const tiles = this.canvas.list().filter(tile => tile.project === key);
     const requireTile = () => {

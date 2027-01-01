@@ -112,6 +112,7 @@ export function checkWorkflow(graph: Pick<ArchitectureGraph, 'nodes' | 'edges'>)
       if (!n.description.trim()) issues.push({ id: `instructions-${n.id}`, severity: 'warning', nodeId: n.id, message: `${n.name} has no role or instructions.` });
       if (!n.runtime) issues.push({ id: `brain-${n.id}`, severity: 'info', nodeId: n.id, message: `${n.name} has no saved brain yet, so it can't run.` });
     } else if (!n.config) issues.push({ id: `config-${n.id}`, severity: 'info', nodeId: n.id, message: `${n.name} needs configuration before runs can use it.` });
+    else if (n.config.type === 'output' && n.config.destination === 'file' && !n.config.path?.includes('{runId}')) issues.push({ id: `output-path-${n.id}`, severity: 'warning', nodeId: n.id, message: `${n.name} writes to a fixed file name. Existing files are never overwritten, so the second run will fail. Add {runId} to the path.` });
   }
   const kindOf = new Map(nodes.map(n => [n.id, n.kind]));
   for (const e of edges) {
@@ -119,6 +120,25 @@ export function checkWorkflow(graph: Pick<ArchitectureGraph, 'nodes' | 'edges'>)
   }
   const rank = { error: 0, warning: 1, info: 2 } as const;
   return issues.sort((a, b) => rank[a.severity] - rank[b.severity]);
+}
+
+export interface RunReadiness { readonly busy: boolean; readonly hasEntry: boolean; readonly unsaved: number; readonly task: string; readonly running: boolean }
+
+/** Why "Run workflow" is disabled, in words the operator can act on; undefined when it can run. */
+export function runBlockedReason({ busy, hasEntry, unsaved, task, running }: RunReadiness): string | undefined {
+  if (busy) return 'Starting the run…';
+  if (!hasEntry) return 'Add an agent to start the workflow from.';
+  if (unsaved) return `Save or discard your ${unsaved} configuration draft${unsaved === 1 ? '' : 's'} first.`;
+  if (running) return 'A run is in progress. Wait for it, or open its activity to approve or cancel it.';
+  if (!task.trim()) return 'Enter a task above to run the workflow.';
+  return undefined;
+}
+
+/** List-price estimate for display; undefined when nothing has been spent or reported yet. */
+export function formatRunCost({ costUsd, costUnpriced }: { readonly costUsd?: number; readonly costUnpriced?: boolean }): string | undefined {
+  if (costUsd === undefined) return costUnpriced ? 'Cost unknown (no list price)' : undefined;
+  const amount = `≈ $${costUsd.toFixed(costUsd >= 1 ? 2 : 4)}`;
+  return costUnpriced ? `${amount} + unpriced usage` : amount;
 }
 
 /** Bounding box of all steps in canvas coordinates. */

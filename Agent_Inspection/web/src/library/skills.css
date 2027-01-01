@@ -8,7 +8,6 @@
 .skills-layout { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .skills-list-wrap { min-width: 0; max-height: 70vh; overflow-y: auto; }
 .skills-row { padding: 0 6px 0 0; align-items: stretch; }
-.skills-row-on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .skills-row-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; text-align: left; background: none; border: 0; padding: 12px 14px; cursor: pointer; border-radius: 10px; }
 .skills-row-open:hover { background: var(--bg-2); }
 .skills-row-open strong { overflow-wrap: anywhere; }

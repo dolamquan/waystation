@@ -36,7 +36,7 @@ export function CanvasDock({
     <span className="canvas-dock-sep" aria-hidden="true" />
     <button type="button" onClick={onNewOrchestrator}
       title="A new orchestrator tile: pick the teams it directs, then give them one goal. Add as many as you like.">
-      <Icon name="sparkle" size={14} />Orchestrator</button>
+      <Icon name="network" size={14} />Orchestrator</button>
     <button type="button" onClick={onPauseAll} disabled={noAgents} title="Interrupt every agent's current turn (Esc). Shells are left alone.">Pause all</button>
     <button type="button" onClick={onResumeAll} disabled={noAgents} title="Tell every agent to continue">Resume all</button>
     <button type="button" onClick={onHandoff} disabled={noAgents} title="Pass a task from one console to an agent console">Hand off…</button>

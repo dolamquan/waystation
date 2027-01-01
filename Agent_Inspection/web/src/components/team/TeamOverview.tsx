@@ -66,7 +66,7 @@ function TeamLimits({ team, now, workingMembers }: { team: TeamView; now: number
       <p>Each automatic agent turn uses one wake-up. The team pauses when either limit is reached. Resuming adds {team.resumeGrant.wakes} turns and {team.resumeGrant.minutes} minutes. Spend is estimated from each member’s usage.</p>
       <div className="session-stats" aria-label="Run limits">
         <div className="session-stat"><span><Icon name="crew" size={15} />Team members</span><strong>{team.members.length}<small>{workingMembers ? `${workingMembers} working now` : 'None working now'}</small></strong></div>
-        <div className="session-stat"><span><Icon name="sparkle" size={15} />Team spend</span><strong>{formatUsd(spend)}<small>{team.spend?.turns ?? 0} turns</small></strong></div>
+        <div className="session-stat"><span><Icon name="coins" size={15} />Team spend</span><strong>{formatUsd(spend)}<small>{team.spend?.turns ?? 0} turns</small></strong></div>
         <div className="session-stat">
           <span title="Each automatic agent turn uses one wake-up"><Icon name="activity" size={15} />Wake-ups used</span>
           <strong>{wakesUsed}<small>of {maxWakes}</small></strong>

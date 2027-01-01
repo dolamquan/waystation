@@ -39,6 +39,13 @@ describe('layoutWorkflow', () => {
 });
 
 describe('checkWorkflow', () => {
+  it('warns when a file output has no {runId}, because the second run cannot overwrite the first file', () => {
+    const fixed = node('out', 'output', { config: { type: 'output', destination: 'file', format: 'text', path: 'out/brief.md' } });
+    const unique = node('out', 'output', { config: { type: 'output', destination: 'file', format: 'text', path: 'out/{date}-{runId}.md' } });
+    expect(checkWorkflow({ nodes: [fixed], edges: [] }).find(i => i.id === 'output-path-out')?.severity).toBe('warning');
+    expect(checkWorkflow({ nodes: [unique], edges: [] }).some(i => i.id === 'output-path-out')).toBe(false);
+  });
+
   it('reports a missing input and output', () => {
     const ids = checkWorkflow({ nodes: [node('a', 'agent', { description: 'x' })], edges: [] }).map(i => i.id);
     expect(ids).toContain('no-input');

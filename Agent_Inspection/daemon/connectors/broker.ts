@@ -200,19 +200,39 @@ export class ConnectorBroker {
   }
   private async execute(g: ConnectorGrant, t: ConnectorTool, input: Record<string, unknown>): Promise<unknown> {
     const a = this.account(g.accountId); const access = await this.access(a); this.active(this.grant(g.id));
+    return this.call(a, access, t, input, g.id);
+  }
+  private async call(a: AccountRecord, access: string, t: ConnectorTool, input: Record<string, unknown>, auditTarget: string, maxBytes?: number): Promise<unknown> {
     const request = providerRequest(a.provider, t.name, input);
     const authorization = `${a.provider === 'discord' ? 'Bot' : 'Bearer'} ${access}`;
-    this.deps.audit('connector_call_started', g.id, { tool: t.name, write: t.write });
+    this.deps.audit('connector_call_started', auditTarget, { tool: t.name, write: t.write });
     try {
-      const response = await this.send(request.url, { method: request.method, headers: { authorization, 'content-type': 'application/json' }, body: request.body === undefined ? undefined : JSON.stringify(request.body), redirect: 'error', signal: AbortSignal.timeout(15_000) });
+      const response = await this.send(request.url, { method: request.method, headers: { ...request.headers, authorization, 'content-type': request.raw?.type ?? 'application/json' }, body: request.raw?.body ?? (request.body === undefined ? undefined : JSON.stringify(request.body)), redirect: 'error', signal: AbortSignal.timeout(15_000) });
       if (!response.ok) { await response.body?.cancel(); fail(`Service returned HTTP ${response.status}. Check permissions or reconnect. Writes are never retried automatically.`); }
-      const output = await boundedText(response);
+      const output = await boundedText(response, maxBytes);
       const sanitized = this.redact(output);
       const result = request.text ? { text: sanitized } : JSON.parse(sanitized);
       if (a.provider === 'slack' && result.ok === false) fail('Slack rejected this operation. Check scopes and channel access.');
-      this.deps.audit('connector_call_succeeded', g.id, { tool: t.name });
+      this.deps.audit('connector_call_succeeded', auditTarget, { tool: t.name });
       return result;
-    } catch (e) { this.deps.audit('connector_call_failed', g.id, { tool: t.name }); if (e instanceof LibraryInputError) throw e; return fail('Service request failed or timed out. Check the service before repeating a write.'); }
+    } catch (e) { this.deps.audit('connector_call_failed', auditTarget, { tool: t.name }); if (e instanceof LibraryInputError) throw e; return fail('Service request failed or timed out. Check the service before repeating a write.'); }
+  }
+  /**
+   * The operator's own use of a connected account (review exports, live context docs, task sync). Never reachable
+   * by an agent: agents only hold grants. Only tools the account was connected with can run.
+   */
+  async operatorInvoke(accountId: string, name: string, raw: Record<string, unknown>, maxBytes?: number): Promise<unknown> {
+    const a = this.account(accountId);
+    if (a.status !== 'connected') fail('Reconnect this service first.');
+    if (!a.tools.includes(name)) fail(`This ${this.definition(a).name} connection was not set up with "${name}". Reconnect it with that permission.`);
+    const tool = this.definition(a).tools.find(t => t.name === name) ?? fail('Unsupported connector tool.');
+    validateJson(tool.inputSchema, raw);
+    const access = await this.access(a);
+    return this.call(a, access, tool, structuredClone(raw), `operator:${a.id}`, maxBytes);
+  }
+  /** Connected accounts of one provider, across projects (the operator's knowledge settings pick one). */
+  accountsFor(provider: string): ConnectorAccount[] {
+    return this.records().filter(a => a.provider === provider).map(a => this.view(a));
   }
   private redact(output: string): string {
     for (const key of this.deps.secrets.namesUnder('connector:')) { const value = this.deps.secrets.get(`connector:${key}`); if (value) output = output.split(value).join('[redacted]'); }

@@ -10,13 +10,12 @@ export interface SectionTab<T extends string> {
 }
 
 /** One focusable tab at a time, with standard arrow, Home and End navigation. */
-export function SectionTabs<T extends string>({ tabs, value, onChange, label, panelId, cards = false }: {
+export function SectionTabs<T extends string>({ tabs, value, onChange, label, panelId }: {
   readonly tabs: readonly SectionTab<T>[];
   readonly value: T;
   readonly onChange: (value: T) => void;
   readonly label: string;
   readonly panelId: string;
-  readonly cards?: boolean;
 }) {
   const id = useId();
   const onKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -28,13 +27,12 @@ export function SectionTabs<T extends string>({ tabs, value, onChange, label, pa
     onChange(tabs[next].id);
     document.getElementById(`${id}-${tabs[next].id}`)?.focus();
   };
-  return <nav className={`section-tabs${cards ? ' section-tabs-cards' : ''}`} role="tablist" aria-label={label}>
+  return <nav className="section-tabs" role="tablist" aria-label={label}>
     {tabs.map((tab, index) => <button key={tab.id} id={`${id}-${tab.id}`} role="tab"
-      aria-selected={value === tab.id} aria-controls={panelId} tabIndex={value === tab.id ? 0 : -1}
+      aria-selected={value === tab.id} aria-controls={panelId} title={tab.description} tabIndex={value === tab.id ? 0 : -1}
       onClick={() => onChange(tab.id)} onKeyDown={(event) => onKey(event, index)}>
-      <span className="section-tab-icon"><Icon name={tab.icon} size={cards ? 21 : 17} /></span>
-      <span className="section-tab-copy"><span className="section-tab-label">{tab.label}{tab.count !== undefined && <span className="section-tab-count">{tab.count}</span>}</span>
-        {cards && <span className="section-tab-description">{tab.description}</span>}</span>
+      <span className="section-tab-icon"><Icon name={tab.icon} size={15} /></span>
+      <span className="section-tab-label">{tab.label}{tab.count !== undefined && <span className="section-tab-count">{tab.count}</span>}</span>
     </button>)}
   </nav>;
 }

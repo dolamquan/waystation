@@ -14,7 +14,7 @@ Architecture → **App access** connects an operator's service accounts and gran
 | Service | Authentication | Tools |
 | --- | --- | --- |
 | Gmail | Google Desktop OAuth client | Search, read, send plain-text email |
-| Google Drive | Google Desktop OAuth client | Search, file metadata, plain-text export of Google documents |
+| Google Drive | Google Desktop OAuth client | Search, file metadata, plain-text export of Google documents, create a Google Doc from Markdown |
 | Slack | Public-client OAuth + PKCE, user scopes | List public channels, public channel history, send messages |
 | Discord | Installed bot token | Channel message history, send messages with mentions disabled |
 | WhatsApp Business | Meta access token | Send an approved template without variable parameters |

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { constrainPlanning, createPlanningNode, drawingNode, emptyPlanning, imageSource, parsePlanning, planningBrief, readPlanning } from '../web/src/components/consoles/planningBoard.ts';
+import { constrainPlanning, createPlanningNode, drawingNode, inkPath, emptyPlanning, imageSource, parsePlanning, planningBrief, readPlanning } from '../web/src/components/consoles/planningBoard.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -65,5 +65,14 @@ describe('portable planning boards', () => {
     vi.stubGlobal('localStorage', { getItem: () => malformed, setItem });
     expect(readPlanning('my-project')).toEqual({ doc: emptyPlanning(), unreadable: malformed });
     expect(setItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('pen strokes', () => {
+  it('draws short strokes as lines and longer ones as a smooth curve through each sample', () => {
+    expect(inkPath([])).toBe('');
+    expect(inkPath([{ x: 0, y: 0 }, { x: 4, y: 2 }])).toBe('M0 0 L4 2');
+    expect(inkPath([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]))
+      .toBe('M0 0 Q10 0 10 5 Q10 10 5 10 L0 10');
   });
 });

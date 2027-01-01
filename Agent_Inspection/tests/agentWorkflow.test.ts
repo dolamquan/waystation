@@ -8,7 +8,7 @@ import { AgentRuns } from '../daemon/architecture/runs.ts';
 import { AgentPlatform } from '../daemon/architecture/platform.ts';
 import { AgentEvaluations } from '../daemon/architecture/evaluations.ts';
 import { AgentSandboxes } from '../daemon/architecture/sandboxes.ts';
-import type { ArchitectureNode, ArchitectureEdge } from '../shared/architecture.ts';
+import { validateArchitecture, type ArchitectureNode, type ArchitectureEdge } from '../shared/architecture.ts';
 import { makeAgent, tempDir } from './helpers.ts';
 
 const wait = async (fn: () => boolean) => { const end = Date.now() + 5000; while (!fn()) { if (Date.now() > end) throw new Error('Workflow did not reach expected state'); await new Promise(r => setTimeout(r, 5)); } };
@@ -74,6 +74,43 @@ describe('executable workflows and production release boundaries', () => {
       s.runs.decide(run.id, s.runs.get(run.id).pending!.id, false); await wait(() => s.runs.get(run.id).status === 'succeeded');
       expect(s.runs.get(run.id).steps?.map(step => step.nodeId)).toEqual(['draft', 'gate', 'revise', 'revised']);
     } finally { await s.close(); }
+  });
+  it('passes reviewer feedback from a rejection to the revising agent, but not to a rejected output', async () => {
+    const s = setup(); try {
+      const gate: ArchitectureNode = { id: 'gate', name: 'Review', description: '', kind: 'approval', x: 0, y: 0, config: { type: 'approval', message: 'Check it', timeoutMinutes: 1 } };
+      const doc = s.graph([s.agent('draft'), gate, s.agent('revise'), s.output('accepted'), s.output('revised')], [edge('draft', 'gate'), edge('gate', 'accepted', 'approved'), edge('gate', 'revise', 'rejected'), edge('revise', 'revised')]);
+      const run = s.runs.start(doc.id, 'draft', 'question', 1); await wait(() => !!s.runs.get(run.id).pending);
+      expect(() => s.runs.decide(run.id, s.runs.get(run.id).pending!.id, false, 'x'.repeat(4001))).toThrow(/4000/);
+      s.runs.decide(run.id, s.runs.get(run.id).pending!.id, false, 'Cite the 2026 figures'); await wait(() => s.runs.get(run.id).status === 'succeeded');
+      const revision = JSON.parse(String(s.send.mock.calls[1][1]?.body)).messages.at(-1).content as string;
+      expect(revision).toContain('Cite the 2026 figures'); expect(revision).toContain('checked:question');
+      expect(s.runs.get(run.id).steps?.find(step => step.nodeId === 'gate')?.output).toContain('rejected');
+    } finally { await s.close(); }
+  });
+  it('estimates run cost and stops the workflow before the next step once the cost limit is reached', async () => {
+    const s = setup(); try {
+      s.send.mockImplementation(async () => new Response(JSON.stringify({ choices: [{ message: { content: 'draft' } }], usage: { prompt_tokens: 10_000, completion_tokens: 1_000 } })));
+      const priced = s.brains.create(s.project, { provider: 'compatible', label: 'Priced', model: 'claude-sonnet-5-5', baseUrl: 'http://localhost:12345/v1' });
+      const agent = (id: string, extra = {}): ArchitectureNode => ({ ...s.agent(id), runtime: { kind: 'api', policy: 'chat-only', connectionId: priced.id, maxOutputTokens: 1024, ...extra } });
+      const doc = s.graph([agent('first', { maxCostUsd: 0.01 }), agent('second')], [edge('first', 'second')]);
+      const run = s.runs.start(doc.id, 'first', 'question', 1); await wait(() => s.runs.get(run.id).status === 'failed');
+      const final = s.runs.get(run.id);
+      expect(final.error).toMatch(/cost limit/i); expect(s.send).toHaveBeenCalledTimes(1);
+      expect(final.costUsd).toBeCloseTo((10_000 * 2 + 1_000 * 10) / 1_000_000, 6); expect(final.costUnpriced).toBeFalsy();
+    } finally { await s.close(); }
+  });
+  it('marks runs on models without a list price as unpriced instead of reporting zero cost', async () => {
+    const s = setup(); try {
+      const doc = s.graph([s.agent('a', { maxCostUsd: 0.01 })], []);
+      const run = s.runs.start(doc.id, 'a', 'question', 1); await wait(() => s.runs.get(run.id).status === 'succeeded');
+      expect(s.runs.get(run.id).costUnpriced).toBe(true);
+    } finally { await s.close(); }
+  });
+  it('validates the workflow cost limit', () => {
+    const base = { kind: 'api', policy: 'chat-only', maxOutputTokens: 1024 };
+    const graph = (maxCostUsd: unknown) => ({ title: 'W', description: '', edges: [], nodes: [{ id: 'a', kind: 'agent', name: 'a', description: 'r', x: 0, y: 0, runtime: { ...base, maxCostUsd } }] });
+    expect(validateArchitecture(graph(0.5)).nodes[0].runtime?.maxCostUsd).toBe(0.5);
+    for (const bad of [0, -1, 5000, '1']) expect(() => validateArchitecture(graph(bad))).toThrow(/cost limit/i);
   });
   it('runs configured router destinations and gives sibling branches the same source response', async () => {
     const s = setup(); try {

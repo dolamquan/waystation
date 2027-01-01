@@ -129,8 +129,12 @@ export class ContextDocs implements LoadoutProvider {
     return { doc, text };
   }
 
+  /** Set by the knowledge service: re-reads a doc linked to a vault note just before a launch inlines it. */
+  beforeRead?: (id: string) => void;
+
   contribute(loadout: LaunchLoadout, _launch: ManagedLaunch): LoadoutContribution {
     if (!loadout.docIds?.length) return {};
+    for (const id of loadout.docIds) this.beforeRead?.(id);
     const docs = loadout.docIds.map((id) => this.get(id));
     const total = docs.reduce((sum, doc) => sum + Buffer.byteLength(doc.content, 'utf8'), 0);
     const inline = total <= INLINE_LIMIT_BYTES;

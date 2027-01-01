@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import { openView, mockAppShell, mockEmptyBoard } from './verify-fixtures.mjs';
 import { NATIVE_PROVIDERS } from '../shared/agentProviders.ts';
 
 // Run against Vite on 5173. Every API and WebSocket response is a fixture; no account or model is used.
@@ -44,6 +45,8 @@ try {
     else if (path.includes('notifications')) json = { unread: 0, notifications: [] };
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(json) });
   });
+  await mockAppShell(page);
+  await mockEmptyBoard(page);
   await page.goto('http://127.0.0.1:5173/#token=abcdef1234567890&autostart=1', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Launch a new agent' });
@@ -71,6 +74,7 @@ try {
   await drawer.getByRole('button', { name: 'Restart & continue', exact: true }).waitFor();
   assert.equal(await drawer.getByRole('button', { name: /Open in Claude|Open in Codex/ }).count(), 0);
   await drawer.getByRole('button', { name: 'Close details', exact: true }).click();
+  await openView(page, 'Console board');
   await page.getByRole('button', { name: /Teams/ }).first().click();
   await page.getByRole('button', { name: 'New team', exact: true }).first().click();
   const team = page.getByRole('dialog', { name: 'Create an agent team' });
@@ -78,7 +82,7 @@ try {
   await team.getByLabel('Member 2 agent').selectOption('copilot');
   await team.getByText('Copilot connected', { exact: true }).waitFor();
   await team.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByRole('button', { name: 'Usage & schedules', exact: true }).click();
+  await openView(page, 'Usage & schedules');
   const usage = page.getByRole('article', { name: 'GitHub Copilot' });
   await usage.getByText('25%', { exact: false }).waitFor();
   await page.screenshot({ path: resolve(captures, 'copilot-usage-mobile.png'), fullPage: true });

@@ -19,11 +19,17 @@ import { fileRoutes } from './files.ts';
 import { factoryAgentRoutes, factoryRoutes } from './factory.ts';
 import { canvasRoutes } from './canvas.ts';
 import { worktreeRoutes } from './worktrees.ts';
+import { projectFolderRoutes } from './projectFolders.ts';
 import { architectureRoutes } from './architecture.ts';
 import { agentPlatformRoutes, agentPlatformBridgeRoutes, agentRunMetricsRoutes } from './agentPlatform.ts';
 import { agentEvaluationRoutes } from './agentEvaluation.ts';
 import { sketchRoutes } from './sketch.ts';
 import { connectorRoutes, connectorBridgeRoutes } from './connectors.ts';
+import { overnightRoutes } from './overnight.ts';
+import { foundryRoutes } from './foundry.ts';
+import { researchRoutes } from './research.ts';
+import { vaultRoutes } from './vaults.ts';
+import { knowledgeRoutes, reviewRoutes } from './review.ts';
 
 /** Operator routes (under /api/) contributed by the library features. */
 export function libraryRoutes(tower: Tower): Route[] {
@@ -31,7 +37,9 @@ export function libraryRoutes(tower: Tower): Route[] {
     ...connectorRoutes(tower),
     ...skillRoutes(tower), ...docRoutes(tower), ...integrationRoutes(tower), ...notifyRoutes(tower), ...scheduleRoutes(tower),
     ...usageWindowRoutes(tower), ...outputRoutes(tower), ...previewRoutes(tower), ...commandRoutes(tower), ...sessionRoutes(tower), ...discoveryRoutes(tower), ...providerRoutes(tower),
-    ...channelRoutes(tower), ...consoleRoutes(tower), ...agentConsoleRoutes(tower), ...fileRoutes(), ...factoryRoutes(tower), ...canvasRoutes(tower), ...worktreeRoutes(tower), ...agentRunMetricsRoutes(tower), ...architectureRoutes(tower), ...agentPlatformRoutes(tower), ...agentEvaluationRoutes(tower), ...sketchRoutes(tower),
+    ...channelRoutes(tower), ...consoleRoutes(tower), ...agentConsoleRoutes(tower), ...fileRoutes(), ...factoryRoutes(tower), ...canvasRoutes(tower), ...worktreeRoutes(tower), ...projectFolderRoutes(tower), ...agentRunMetricsRoutes(tower), ...architectureRoutes(tower), ...agentPlatformRoutes(tower), ...agentEvaluationRoutes(tower), ...sketchRoutes(tower),
+    ...overnightRoutes(tower), ...foundryRoutes((kind, subject) => tower.store.audit(kind, subject, {})), ...researchRoutes(tower), ...vaultRoutes(tower),
+    ...reviewRoutes(tower), ...knowledgeRoutes(tower),
   ];
 }
 

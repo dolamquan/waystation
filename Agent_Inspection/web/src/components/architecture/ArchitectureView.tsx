@@ -28,6 +28,7 @@ import { draftCount } from './InspectorDraft.tsx';
 import { WorkflowRunner } from './WorkflowRunner.tsx';
 import { ApiArchitect } from './ApiArchitect.tsx';
 import { EdgeFields, EdgePath, GraphFields, InspectorHeader, KINDS, nodeReady, nodeSubtitle } from './CanvasParts.tsx';
+import { ADVANCED_PREFERENCE_KEY, visibleSections } from './sections.ts';
 import { checkWorkflow, duplicateNode, findSteps, graphBounds, layoutWorkflow, neighbourhood, NODE_HEIGHT, NODE_WIDTH, GRID, type WorkflowIssue } from './workflowInsights.ts';
 
 type Surface = 'design' | 'activity' | 'app-access' | 'evaluation' | 'sandboxes' | 'secrets' | PlatformSection;
@@ -60,9 +61,11 @@ const snap = (value: number) => Math.round(value / GRID) * GRID;
 const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest('input,textarea,select');
 
 export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false }: { readonly agents: readonly Agent[]; readonly onOpenAgent: (id: string) => void; readonly pending?: readonly PendingInterception[]; readonly hosted?: boolean }) {
-  const groups = SURFACE_GROUPS.map(group => ({ ...group, surfaces: group.surfaces.filter(([value]) => !hosted || value !== 'app-access') })).filter(group => group.surfaces.length);
   const [documents, setDocuments] = useState<ArchitectureDocument[]>([]);
   const [surface, setSurface] = useState<Surface>('design');
+  const [advanced, setAdvanced] = useState(() => saved(ADVANCED_PREFERENCE_KEY) === 'on');
+  const toggleAdvanced = () => setAdvanced(on => { const next = !on; try { localStorage.setItem(ADVANCED_PREFERENCE_KEY, next ? 'on' : 'off'); } catch { /* optional preference */ } return next; });
+  const groups = visibleSections(SURFACE_GROUPS, { advanced, hosted, current: surface });
   const sectionTabs = useRef<HTMLElement>(null);
   useEffect(() => {
     const tabs = sectionTabs.current; if (!tabs) return;
@@ -83,6 +86,8 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   const [creating, setCreating] = useState(false);
+  /** Id of the workflow awaiting delete confirmation; tied to the id so switching workflows cancels it. */
+  const [confirmDelete, setConfirmDelete] = useState<string>();
   const [project, setProject] = useState(() => saved('waystation-console-cwd') || agents.find(a => a.cwd)?.cwd || '');
   const [template, setTemplate] = useState('starter');
   const [selection, setSelection] = useState<string>();
@@ -125,7 +130,8 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
 
   const accept = useCallback((next: Snapshot) => {
     if (current.current && current.current.document.id === next.document.id && current.current.document.revision > next.document.revision) return;
-    const merged = { ...current.current, ...next };
+    // Every snapshot names its architect session, so a missing agentId means the chat was cleared: drop the old transcript.
+    const merged = next.agentId ? { ...current.current, ...next } : { ...current.current, ...next, agentId: undefined, agent: undefined, events: [] };
     current.current = merged; setSnapshot(merged);
     if (requestedNode.current && merged.document.nodes.some(n => n.id === requestedNode.current)) { setSelection(requestedNode.current); setPanel('inspect'); requestedNode.current = undefined; }
     setDocuments(list => list.map(d => d.id === next.document.id ? next.document : d));
@@ -150,7 +156,7 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
       catch (e) { if (active) setSyncError((e as Error).message); }
       finally { pending = false; }
     };
-    void poll(); const timer = setInterval(() => { void poll(); }, 1200);
+    void poll(); const timer = setInterval(() => { if (!document.hidden) void poll(); }, 1200);
     return () => { active = false; clearInterval(timer); };
   }, [id, accept]);
 
@@ -305,6 +311,18 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
     if (!operations.length) { fit(); return; }
     void edit(operations).then(ok => { if (ok) requestAnimationFrame(fit); });
   };
+  const deleteWorkflow = async () => {
+    if (!doc || locked.current) return;
+    locked.current = true; setBusy(true); setError('');
+    try {
+      await request<{ deleted: string }>('POST', `${graphUrl(doc.id)}/delete`, { expectedRevision: doc.revision });
+      const rest = documents.filter(d => d.id !== doc.id);
+      setDocuments(rest); setConfirmDelete(undefined);
+      if (!rest.length) { current.current = undefined; setSnapshot(undefined); }
+      setId(rest[0]?.id ?? '');
+    } catch (e) { setError((e as Error).message); }
+    finally { locked.current = false; setBusy(false); }
+  };
   const exportGraph = () => {
     if (!doc) return;
     const url = URL.createObjectURL(new Blob([JSON.stringify(validateArchitecture(doc), null, 2)], { type: 'application/json' }));
@@ -355,22 +373,27 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
   return <section className="architecture" aria-label="Architecture workspace">
     <label className="arch-mobile-section-picker">Workspace section<select className="text-input" aria-label="Workspace section" value={surface} onChange={e => setSurface(e.target.value as Surface)}>{groups.map(group => <optgroup key={group.id} label={group.label}>{group.surfaces.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</optgroup>)}</select></label>
     <nav ref={sectionTabs} className="arch-surface-tabs" aria-label="Architecture sections" onKeyDown={moveTabFocus}>{groups.map(group => <div key={group.id} className="arch-surface-group" role="group" aria-labelledby={`arch-stage-${group.id}`}>
-      <span className="arch-surface-group-label" id={`arch-stage-${group.id}`}>{group.label}</span>
+      <span className="arch-sr-only" id={`arch-stage-${group.id}`}>{group.label}</span>
       {group.surfaces.map(([value, label]) => <button key={value} className={surface === value ? 'selected' : ''} aria-current={surface === value ? 'page' : undefined} onClick={() => { if (value === 'activity') void loadList(); setNewToolRequest(0); setSurface(value); }}><Icon name={SECTION_ICONS[value]} size={16} />{label}</button>)}
-    </div>)}</nav>
+    </div>)}<button className="arch-advanced-toggle" aria-pressed={advanced} title="Evaluation, code execution, releases, environments and app access" onClick={toggleAdvanced}>{advanced ? 'Hide advanced' : 'Show advanced'}</button></nav>
     {surfaceView ?? <>
     <div className="arch-toolbar">
       <label className="arch-document-picker">Workflow<select className="text-input" aria-label="Workflow" disabled={busy} value={id} onChange={e => setId(e.target.value)}>
         {!documents.length && <option value="">No workflows yet</option>}{documents.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
       </select></label>
       <button className="btn" disabled={busy} onClick={() => { setCreating(c => !c); if (doc) setProject(doc.project); }}><Icon name="plus" size={15} />New workflow</button>
-      {doc && <><span className={`arch-save ${busy ? 'saving' : syncError ? 'offline' : unsaved ? 'unsaved' : ''}`} role="status"><span className="arch-save-dot" aria-hidden="true" />{busy ? 'Saving…' : syncError ? 'Connection interrupted' : unsaved ? `${unsaved} unsaved draft${unsaved === 1 ? '' : 's'} · saved graph r${doc.revision}` : `Saved · revision ${doc.revision}`}</span><button className="btn btn-ghost" aria-pressed={showConnections} onClick={() => setShowConnections(v => !v)}><Icon name="link" size={15} />LLM connections</button><button className="btn btn-ghost" onClick={exportGraph}><Icon name="arrow" size={15} />Export JSON</button></>}
+      {doc && <><span className={`arch-save ${busy ? 'saving' : syncError ? 'offline' : unsaved ? 'unsaved' : ''}`} role="status"><span className="arch-save-dot" aria-hidden="true" />{busy ? 'Saving…' : syncError ? 'Connection interrupted' : unsaved ? `${unsaved} unsaved draft${unsaved === 1 ? '' : 's'} · saved graph r${doc.revision}` : `Saved · revision ${doc.revision}`}</span><button className="btn btn-ghost" aria-pressed={showConnections} onClick={() => setShowConnections(v => !v)}><Icon name="plug" size={15} />LLM connections</button><button className="btn btn-ghost" onClick={exportGraph}><Icon name="download" size={15} />Export JSON</button><button className="btn btn-ghost" disabled={busy} aria-expanded={confirmDelete === doc.id} onClick={() => setConfirmDelete(v => v === doc.id ? undefined : doc.id)}><Icon name="trash" size={15} />Delete workflow</button></>}
     </div>
+    {doc && confirmDelete === doc.id && <div className="arch-delete-confirm" role="alertdialog" aria-label="Confirm workflow deletion">
+      <p>Delete <strong>{doc.title}</strong> permanently? Its steps, settings and undo history are removed. Past runs stay in Agent activity. Export JSON first if you may want it back.</p>
+      <button className="btn btn-danger" disabled={busy} onClick={() => void deleteWorkflow()}><Icon name="trash" size={15} />Delete</button>
+      <button className="btn" disabled={busy} onClick={() => setConfirmDelete(undefined)}>Cancel</button>
+    </div>}
     {error && <div className="arch-error" role="alert">{error}<button className="btn btn-small" onClick={() => { setError(''); void loadList(); }}>Refresh workflows</button></div>}
     {syncError && <p className="arch-error" role="alert">{syncError} Reconnecting automatically.</p>}
     {doc && showConnections && <BrainConnectionsPanel key={doc.id} documentId={doc.id} project={doc.project} connections={connections} onChanged={() => setConnectionVersion(v => v + 1)} onClose={() => setShowConnections(false)} />}
     {(creating || (loaded && !documents.length)) && <form className="arch-create" onSubmit={e => { e.preventDefault(); void create(); }}>
-      <div><span className="arch-create-mark" aria-hidden="true"><Icon name="git" size={20} /></span><h2>Start an agent architecture</h2><p>Define a single agent or connect a team of roles, tools, and decisions. Work through the design with your architect.</p></div>
+      <div><h2>Start an agent architecture</h2><p>Define a single agent or connect a team of roles, tools, and decisions. Work through the design with your architect.</p></div>
       {!hosted && <label>Project folder<input className="text-input" required placeholder="Absolute path to your project" value={project} onChange={e => setProject(e.target.value)} /></label>}
       <label>Start with<select className="text-input" value={template} onChange={e => setTemplate(e.target.value)}><option value="starter">Agent with human review</option><option value="blank">Empty workflow</option></select></label>
       <div className="arch-actions"><button className="btn btn-go" disabled={busy || !project.trim()} type="submit">{busy ? 'Creating…' : 'Create workflow'}</button><button className="btn" type="button" disabled={busy || !project.trim()} onClick={() => importFile.current?.click()}>Import JSON</button>{doc && <button className="btn btn-ghost" type="button" onClick={() => setCreating(false)}>Cancel</button>}</div>
@@ -388,14 +411,14 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
         </aside>
         <div className="arch-editor">
           <div className="arch-canvas-toolbar" role="toolbar" aria-label="Diagram tools">
-            <button className={`btn btn-small ${connect ? 'arch-on' : ''}`} aria-pressed={connect} onClick={() => { setConnect(c => !c); setSource(undefined); }} disabled={busy} title="Connect steps (C)"><Icon name="link" size={14} />Connect</button>
+            <button className={`btn btn-small ${connect ? 'arch-on' : ''}`} aria-pressed={connect} onClick={() => { setConnect(c => !c); setSource(undefined); }} disabled={busy} title="Connect steps (C)"><Icon name="link" size={14} /><span className="arch-btn-label">Connect</span></button>
             <span className="arch-tool-group">
               <button className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={busy || !snapshot.canUndo} onClick={() => history('undo')}><Icon name="undo" size={16} /></button>
               <button className="icon-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={busy || !snapshot.canRedo} onClick={() => history('redo')}><Icon name="redo" size={16} /></button>
               <button className="icon-btn" title="Duplicate step (Ctrl+D)" aria-label="Duplicate selected step" disabled={busy || !selectedNode} onClick={duplicate}><Icon name="copy" size={16} /></button>
               <button className="icon-btn" title="Delete (Del)" aria-label="Delete selected element" disabled={busy || !selection || (!selectedNode && !selectedEdge)} onClick={remove}><Icon name="trash" size={16} /></button>
             </span>
-            <button className="btn btn-small" disabled={busy || nodes.length < 2} onClick={arrange} title="Lay out steps left to right"><Icon name="grid" size={14} />Auto-arrange</button>
+            <button className="btn btn-small" disabled={busy || nodes.length < 2} onClick={arrange} title="Lay out steps left to right"><Icon name="arrange" size={14} /><span className="arch-btn-label">Auto-arrange</span></button>
             <label className="arch-find"><Icon name="search" size={14} /><span className="arch-sr-only">Find a step</span><input ref={findInput} type="search" placeholder="Find step  /" value={query} onChange={e => { setQuery(e.target.value); setMatchIndex(-1); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); jumpToMatch(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') { setQuery(''); stage.current?.focus(); } }} />{query.trim() && <small aria-live="polite">{matches.length ? `${Math.max(matchIndex, 0) + 1}/${matches.length}` : 'None'}</small>}</label>
             <span className="arch-toolbar-end">
               <span className="arch-step-count">{nodes.length} steps · {doc.edges.length} links</span>
@@ -425,7 +448,7 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
                 </div>;
               })}
             </div>
-            {!nodes.length && <div className="arch-empty"><span className="arch-empty-mark"><Icon name="git" size={26} /></span><h3>Give your workflow a first step</h3><p>Add an input or an agent, or describe the workflow to your architect.</p><div className="arch-empty-actions"><button className="btn btn-small arch-kind-input" onClick={() => add('input')}><Icon name="arrow" size={14} />Add input</button><button className="btn btn-small arch-kind-agent" onClick={() => add('agent')}><Icon name="sparkle" size={14} />Add agent</button><button className="btn btn-small" onClick={() => setPanel('architect')}><Icon name="message" size={14} />Ask the architect</button></div></div>}
+            {!nodes.length && <div className="arch-empty"><span className="arch-empty-mark"><Icon name="workflow" size={22} /></span><h3>Give your workflow a first step</h3><p>Add an input or an agent, or describe the workflow to your architect.</p><div className="arch-empty-actions"><button className="btn btn-small arch-kind-input" onClick={() => add('input')}><Icon name="input" size={14} />Add input</button><button className="btn btn-small arch-kind-agent" onClick={() => add('agent')}><Icon name="agent" size={14} />Add agent</button><button className="btn btn-small" onClick={() => setPanel('architect')}><Icon name="message" size={14} />Ask the architect</button></div></div>}
             <p className={`arch-canvas-hint ${connect ? 'active' : ''}`} role="status">{connect ? (source ? 'Choose the destination step · Esc to cancel' : 'Choose the source step, then its destination') : ''}</p>
             <CanvasMinimap nodes={nodes} edges={doc.edges} camera={camera} viewport={viewport} selection={selection} onCenter={centerOn} />
             <div className="arch-zoom"><button className="icon-btn" aria-label="Zoom out" onClick={() => zoom(1 / 1.2)}><Icon name="minus" size={15} /></button><button className="arch-zoom-level" aria-label="Reset zoom to 100%" title="Reset zoom" onClick={() => zoom(1 / camera.scale)}>{Math.round(camera.scale * 100)}%</button><button className="icon-btn" aria-label="Zoom in" onClick={() => zoom(1.2)}><Icon name="plus" size={15} /></button><button className="icon-btn" aria-label="Fit workflow" title="Fit workflow (F)" onClick={fit}><Icon name="fit" size={16} /></button></div>
@@ -433,8 +456,8 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
         </div>
         <div className="arch-side">
           <div className="arch-side-tabs" role="tablist" aria-label="Side panel">
-            <button role="tab" aria-selected={panel === 'inspect'} className={panel === 'inspect' ? 'selected' : ''} onClick={() => setPanel('inspect')}><Icon name="list" size={14} />Inspector{selectionLabel && <span className="arch-side-chip">{selectionLabel}</span>}</button>
-            <button role="tab" aria-selected={panel === 'architect'} className={panel === 'architect' ? 'selected' : ''} onClick={() => setPanel('architect')}><Icon name="sparkle" size={14} />Architect{architectBusy && <span className="arch-pulse busy" role="img" aria-label="working" />}</button>
+            <button role="tab" aria-selected={panel === 'inspect'} className={panel === 'inspect' ? 'selected' : ''} onClick={() => setPanel('inspect')}><Icon name="sliders" size={14} />Inspector{selectionLabel && <span className="arch-side-chip">{selectionLabel}</span>}</button>
+            <button role="tab" aria-selected={panel === 'architect'} className={panel === 'architect' ? 'selected' : ''} onClick={() => setPanel('architect')}><Icon name="message" size={14} />Architect{architectBusy && <span className="arch-pulse busy" role="img" aria-label="working" />}</button>
           </div>
           <div className="arch-inspector" role="tabpanel" aria-label="Inspector" hidden={panel !== 'inspect'}>
             {(selectedNode || selectedEdge) && <InspectorHeader node={selectedNode} edge={selectedEdge} nodes={doc.nodes} onClear={() => setSelection(undefined)} onFocus={focusNode} />}

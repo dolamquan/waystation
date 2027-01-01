@@ -86,7 +86,7 @@ function UpdatesSection({ data, channels, onAct, onRefresh }: { readonly data: L
           <button className="icon-btn" aria-label="Refresh updates" title="Refresh" onClick={onRefresh}><Icon name="refresh" size={16} /></button>
         </div>
       </div>
-      {data.notifications.length === 0 && <PanelEmpty icon="message" title="You’re all caught up"><p>Agent updates will appear here. Choose a notification channel in New agent, or enable updates for a schedule.</p></PanelEmpty>}
+      {data.notifications.length === 0 && <PanelEmpty icon="bell" title="You’re all caught up"><p>Agent updates will appear here. Choose a notification channel in New agent, or enable updates for a schedule.</p></PanelEmpty>}
       <ul className="ops-list notify-inbox">
         {data.notifications.map((entry) => (
           <li key={entry.id} className={`ops-row notify-entry notify-${entry.level ?? 'info'}${entry.read ? '' : ' notify-unread'}`}>
@@ -98,7 +98,7 @@ function UpdatesSection({ data, channels, onAct, onRefresh }: { readonly data: L
               {entry.deliveries.length > 0 && (
                 <small className="notify-deliveries">
                   {entry.deliveries.map((d) => (
-                    <span key={d.channelId} className={d.ok ? 'notify-ok' : 'notify-failed'} title={d.error}>{d.ok ? '✓' : '✕'} {labelOf(d.channelId)}{d.ok ? '' : `: ${d.error ?? 'failed'}`}</span>
+                    <span key={d.channelId} className={d.ok ? 'notify-ok' : 'notify-failed'} title={d.error}><Icon name={d.ok ? 'check' : 'close'} size={12} /> {labelOf(d.channelId)}{d.ok ? '' : `: ${d.error ?? 'failed'}`}</span>
                   ))}
                 </small>
               )}

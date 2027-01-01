@@ -1,8 +1,14 @@
 # Waystation desktop
 
-Waystation runs locally on Windows in an Electron window, backed by a separate Node.js daemon. This release is distributed as source: clone the repository and launch it with npm. Agent providers use your own accounts and network connections.
+Waystation runs locally on Windows in an Electron window, backed by a separate Node.js daemon. Agent providers use your own accounts and network connections.
 
-## Install and launch
+## Install the app
+
+Download `Waystation-Setup-<version>.exe` from the repository's GitHub Releases page and run it. It installs for your user only (no admin prompt), adds Start menu and desktop shortcuts, and updates itself when a new release is published. Node.js is bundled; you do not need to install it. Unsigned builds show a SmartScreen warning: choose **More info → Run anyway**.
+
+Maintainers: see [releasing.md](releasing.md) to build and publish installers.
+
+## Install and launch from source
 
 Install Git and Node.js **22.20 or newer**. Keep npm development dependencies enabled: they include Electron and the UI build tools.
 
@@ -140,6 +146,6 @@ The browser workflow remains available through `npm start`, and web development 
 
 ## Current scope
 
-Windows is supported. This release has no installer, code signing, automatic updates, Windows service, remote access, or login startup. Sleeping/offline computers do not run schedules. Existing agent-control and team-isolation limits still apply. A project license remains undecided.
+Windows is supported. This release has no installer, code signing, automatic updates, Windows service, or login startup. Remote access (built-in Tailscale, see the README) works only while this computer is on and awake. Sleeping/offline computers do not run schedules. Existing agent-control and team-isolation limits still apply. A project license remains undecided.
 
 Use **Quit Waystation** or Ctrl+C in the launcher terminal for graceful cleanup. Task Manager, a forced process-tree kill, or an OS shutdown can interrupt cleanup and held requests. Locks belonging to dead daemons recover on the next launch.

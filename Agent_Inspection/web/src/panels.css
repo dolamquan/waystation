@@ -1,0 +1,218 @@
+/* Content panels for Usage & schedules and Library: one flat surface per section, hairline rows inside it.
+   Loaded after shell.css; tokens from theme.css. */
+
+/* ---------- Page frame ---------- */
+:root :is(.tower) .workspace-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+:root :is(.tower) .workspace-toolbar .section-tabs { flex: 1; min-width: 0; }
+:root :is(.tower) .workspace-toolbar > .btn { flex: none; color: var(--muted); }
+:root :is(.tower) :is(.ops-workspace, .library-view, .ops-tab-panel, .usage-dashboard) { gap: 20px; }
+:root :is(.tower) :is(.workspace-panel, .library-panel > .ops-section, .library-panel > .ops-view > .ops-section) {
+  padding: 22px 24px; border: 0; border-radius: var(--tile-radius); background: var(--panel); box-shadow: none;
+}
+:root :is(.tower) :is(.workspace-panel, .library-panel) .section-heading { align-items: flex-start; gap: 16px; margin-bottom: 4px; }
+:root :is(.tower) :is(.workspace-panel, .library-panel) .section-heading p { margin: 0; font-size: 13px; line-height: 1.55; }
+:root :is(.tower) :is(.spend-cap-head, .remote-access-head, .workspace-panel .section-heading) h2 { margin: 0 0 4px; font: 600 17px/1.35 var(--font); letter-spacing: -0.015em; color: var(--text); }
+:root :is(.tower) .remote-access-head h2 { margin: 0; }
+:root :is(.tower) .workspace-panel h3 { font-size: 14px; }
+:root :is(.tower) .workspace-panel > :is(p, details) { font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.workspace-note { display: flex; align-items: flex-start; gap: 8px; max-width: 90ch; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.workspace-note > svg { flex: none; width: 14px; height: 14px; margin-top: 3px; color: var(--faint); }
+:root :is(.tower) :is(.status-active) { color: var(--green-text); }
+:root :is(.tower) :is(.status-warning) { color: var(--amber-text); border-color: var(--amber-line); }
+:root :is(.tower) .detail-switch { background: var(--line-strong); }
+:root :is(.tower) .detail-switch[aria-checked='true'] { background: var(--green); }
+:root :is(.tower) .detail-switch[aria-checked='true'] > span { background: #16180f; }
+:root :is(.tower) .detail-switch > span { background: #fff; }
+:root :is(.tower) .resource-search { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+:root :is(.tower) .resource-search input { font-size: 13px; }
+:root :is(.tower) .filter-buttons { gap: 2px; }
+:root :is(.tower) .filter-buttons button { min-height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 500; }
+:root :is(.tower) .filter-buttons button:hover { color: var(--text); }
+:root :is(.tower) .filter-buttons button[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+
+/* One control height for single-line fields, so labels, selects and buttons share a baseline. */
+:root :is(.tower) :is(.workspace-panel, .library-panel, .architecture) :is(input, select).text-input { height: 36px; min-height: 0; padding-block: 0; padding-inline: 10px; font-size: 13px; line-height: 1.4; }
+:root :is(.tower) :is(.platform-search-field, .skills-search) > input.text-input { padding-left: 34px; }
+:root :is(.tower) .fleet-metrics .metric { gap: 0; }
+:where(.workspace-panel) p { font-size: 13px; line-height: 1.6; color: var(--text-2); }
+
+/* ---------- Schedules: a timetable ---------- */
+.schedule-list, .template-list { list-style: none; margin: 0; padding: 0; }
+.schedule-list > li + li, .template-list > li + li { border-top: 1px solid var(--line); }
+.schedule-list > li:has(.schedule-form) { padding-block: 16px; }
+.schedule-row { display: grid; grid-template-columns: 116px minmax(0, 1fr) 210px auto; gap: 4px 24px; align-items: start; padding: 18px 0; }
+.schedule-list > li:last-child > .schedule-row { padding-bottom: 4px; }
+.schedule-when { display: grid; gap: 2px; }
+.schedule-when strong { font-size: 20px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text); }
+.schedule-when span, .schedule-next { font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.schedule-what { min-width: 0; }
+:root :is(.tower) .schedule-what h3 { margin: 0 0 3px; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.schedule-task { display: -webkit-box; margin: 0; max-width: 80ch; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.55; color: var(--text-2); overflow-wrap: anywhere; }
+.schedule-meta { display: flex; gap: 14px; min-width: 0; margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.schedule-meta > span:first-child { flex: none; }
+.schedule-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-details { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.schedule-details summary { width: fit-content; padding: 3px 0; cursor: pointer; }
+.schedule-details summary:hover { color: var(--text); }
+.schedule-details p { margin: 4px 0; line-height: 1.55; }
+.schedule-next { display: grid; gap: 2px; padding-top: 2px; }
+.schedule-next time { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.schedule-controls { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.schedule-delete:hover { color: var(--red-text); }
+.schedule-enable { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 66px; margin-left: 6px; font-size: 12px; color: var(--muted); }
+.schedule-row-paused .schedule-when strong, :root :is(.tower) .schedule-row-paused h3 { color: var(--muted); }
+
+/* ---------- Templates ---------- */
+.template-row { display: flex; align-items: flex-start; gap: 16px; padding: 16px 0; }
+.template-row:last-child { padding-bottom: 4px; }
+.template-row > div { flex: 1; min-width: 0; }
+.template-row h3 { display: inline; margin: 0 10px 0 0; font-weight: 600; color: var(--text); }
+.template-row p { display: -webkit-box; margin: 6px 0 0; max-width: 80ch; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.55; color: var(--text-2); overflow-wrap: anywhere; }
+.template-row small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+
+/* ---------- Setup, discovery and overnight rows ---------- */
+:root :is(.tower) .setup-list { gap: 0; }
+:root :is(.tower) .setup-list .ops-row { align-items: flex-start; gap: 12px; padding: 12px 0; border: 0; border-radius: 0; background: transparent; }
+:root :is(.tower) .setup-list .ops-row + .ops-row { border-top: 1px solid var(--line); }
+:root :is(.tower) .setup-list .prereq-mark { width: 16px; height: 16px; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--faint); }
+:root :is(.tower) .setup-list .prereq-ok .prereq-mark { color: var(--green-text); }
+:root :is(.tower) .setup-list .prereq-missing .prereq-mark { color: var(--amber-text); }
+:root :is(.tower) .setup-list .ops-row-main strong { font-size: 13.5px; font-weight: 550; line-height: 1.45; color: var(--text); }
+:root :is(.tower) .setup-list .ops-row-main p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-2); }
+
+@media (max-width: 1180px) {
+  .schedule-row { grid-template-columns: 116px minmax(0, 1fr) auto; }
+  .schedule-next { grid-column: 2; grid-row: 2; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+}
+@media (max-width: 760px) {
+  :root :is(.tower) :is(.workspace-panel, .library-panel > .ops-section, .library-panel > .ops-view > .ops-section) { padding: 16px; }
+  :root :is(.tower) .workspace-toolbar > .btn { font-size: 0; gap: 0; padding: 0 8px; }
+  .schedule-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .schedule-when { display: flex; align-items: baseline; gap: 10px; }
+  .schedule-next { grid-column: auto; grid-row: auto; }
+  .schedule-controls { justify-content: flex-start; }
+  .schedule-enable { margin-left: auto; }
+  .schedule-meta { flex-wrap: wrap; gap: 2px 14px; }
+  :root :is(.tower) .resource-toolbar .resource-search { flex: 1 1 100%; }
+  /* 16px keeps iOS from zooming the page when a field takes focus. */
+  :root :is(.tower) :is(.workspace-panel, .library-panel, .architecture) :is(input, select).text-input { height: 40px; font-size: 16px; }
+}
+
+/* ---------- Neighbouring tabs ---------- */
+@media (min-width: 701px) {
+  :root :is(.tower) .console-toolbar .btn { padding-inline: 8px; font-size: 12.5px; }
+  /* Text alone names these; dropping the marks keeps the toolbar on one row at laptop widths. */
+  :root :is(.tower) .console-toolbar { gap: 4px; }
+  :root :is(.tower) .console-toolbar :is(.console-layout, .btn-go + .btn) > svg, :root :is(.tower) .console-layout > button > svg { display: none; }
+  /* The sidebar already carries Station view; full screen covers the sidebar, so the button returns there. */
+  :root :is(.tower) .console-board:not(.console-board-expanded) .console-toolbar > .btn:last-child { display: none; }
+}
+/* Research fills the page edge to edge, so the spend banner there brings its own margin. */
+.dashboard-content[data-view='research'] > .spend-banner { margin: 12px 16px; }
+
+/* ---------- Library ---------- */
+:root :is(.tower) .library-panel :is(.ops-section, .ops-view) { gap: 16px; }
+:root :is(.tower) .library-panel .btn { min-height: 34px; font-size: 13px; border-radius: 10px; }
+:root :is(.tower) .library-panel .btn-small { min-height: 30px; font-size: 12.5px; }
+:root :is(.tower) .library-panel .detail-empty-text { padding: 4px 0 8px; border: 0; background: none; font-size: 13.5px; text-align: left; color: var(--muted); }
+/* Rows share one surface and are divided by a hairline, instead of each being a box. */
+:root :is(.tower, .modal-backdrop) :is(.library-panel, .int-market) .ops-list { gap: 0; }
+:root :is(.tower, .modal-backdrop) :is(.library-panel, .int-market) .ops-row { gap: 20px; padding: 14px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+:root :is(.tower, .modal-backdrop) :is(.library-panel, .int-market) .ops-list > li + li { border-top: 1px solid var(--line); }
+:root :is(.tower) .library-panel .ops-list > li:last-child { padding-bottom: 0; }
+:root :is(.tower) .library-panel .ops-row-main { gap: 2px; }
+:root :is(.tower) .library-panel .ops-row-main strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 14px; font-weight: 600; color: var(--text); }
+:root :is(.tower) .library-panel .ops-row-main small { max-width: 88ch; font-size: 13px; line-height: 1.5; color: var(--muted); }
+:root :is(.tower) .library-panel .ops-row-actions { gap: 14px; }
+:root :is(.tower, .modal-backdrop) :is(.int-tag, .meta-chip) { padding: 0; background: none; font: 400 12.5px var(--font); letter-spacing: 0; text-transform: none; color: var(--faint); }
+:root :is(.tower) .int-switch-label { gap: 8px; font-size: 12.5px; }
+:root :is(.tower) .quiet-danger { color: var(--muted); }
+:root :is(.tower) .quiet-danger:hover:not(:disabled) { color: var(--red-text); background: var(--red-soft); }
+:root :is(.tower) .library-panel .ops-form { padding: 20px; border: 0; border-radius: 14px; background: var(--bg-2); }
+
+/* Skills: a list beside the open skill. Both scroll on their own, so the list keeps its place. */
+:root :is(.tower) .library-panel > .ops-section.skills-panel { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
+:root :is(.tower) .library-panel > .skills-panel > :is(.ops-error, [role='alert']) { margin: 12px 16px 0; }
+@media (min-width: 821px) { :root :is(.tower) .library-panel > .ops-section.skills-panel { height: max(26rem, calc(100dvh - 2 * var(--gutter) - var(--topbar-h) - 94px)); } }
+:root :is(.tower) .library-panel .skills-toolbar { gap: 10px; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+:root :is(.tower) .library-panel .skills-toolbar .btn { min-height: 36px; }
+:root :is(.tower) .library-panel .skills-layout { flex: 1; grid-template-columns: minmax(280px, 38%) minmax(0, 1fr); gap: 0; min-height: 0; align-items: stretch; }
+:root :is(.tower) .library-panel .skills-list-wrap { max-height: none; min-height: 0; padding: 0 8px 12px; border-right: 1px solid var(--line); scrollbar-width: thin; }
+:root :is(.tower) .library-panel .skills-detail { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.skills-group { content-visibility: auto; contain-intrinsic-size: auto 600px; }
+.skills-group-head { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 18px 12px 6px; font: 600 13px/1.4 var(--font); color: var(--text); overflow-wrap: anywhere; }
+.skills-group-head span { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--faint); }
+.skills-list { list-style: none; margin: 0; padding: 0; }
+:root :is(.tower) .skills-row { display: flex; align-items: center; padding: 0 4px 0 0; border: 0; border-radius: 12px; background: none; box-shadow: none; }
+:root :is(.tower) .skills-row:hover { background: var(--panel); }
+:root :is(.tower) .skills-row-on, :root :is(.tower) .skills-row-on:hover { background: var(--panel-3); }
+:root :is(.tower) .skills-row .skills-row-open { gap: 1px; padding: 9px 12px; }
+:root :is(.tower) .skills-row .skills-row-open:hover { background: none; }
+:root :is(.tower) .skills-row .skills-row-open strong { font-size: 13.5px; font-weight: 550; color: var(--text); }
+:root :is(.tower) .skills-row .skills-row-open small { display: block; overflow: hidden; font-size: 12.5px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+:root :is(.tower) .library-panel .skills-detail > .ops-form { padding: 22px 26px; border-radius: 0; background: none; }
+:root :is(.tower) .library-panel .skills-detail > .panel-empty { height: 100%; justify-content: center; }
+.skills-reader h3, .skills-form h3 { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
+:root :is(.tower) .skills-reader > p { max-width: 72ch; font-size: 13.5px; line-height: 1.6; color: var(--text-2); }
+:root :is(.tower) .skills-source { font: 12.5px var(--font); letter-spacing: 0; color: var(--faint); }
+:root :is(.tower) .skills-body-view { max-height: none; padding: 16px 18px; border: 0; border-radius: 12px; background: var(--bg-2); font-size: 12.5px; }
+
+.skeleton-rows { display: grid; gap: 8px; padding: 16px 4px; }
+.skeleton-rows > span:not(.sr-only) { height: 46px; border-radius: 12px; background: var(--panel); animation: skeleton-breathe 1.6s ease-in-out infinite alternate; }
+@keyframes skeleton-breathe { to { opacity: 0.45; } }
+
+/* Tools: a two-column list, one line per tool, the action at the end of the line. */
+:root :is(.tower) .connection-presets-heading { margin: 10px 0 -8px; font: 600 14px var(--font); color: var(--text); }
+:root :is(.tower) .library-panel .int-presets { grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 0 40px; }
+:root :is(.tower) .library-panel .int-preset { flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+:root :is(.tower) .int-preset > div { min-width: 0; }
+:root :is(.tower) .library-panel .int-preset strong { font-size: 14px; font-weight: 600; }
+:root :is(.tower) .library-panel .int-preset p { margin: 2px 0 0; font-size: 13px; line-height: 1.5; }
+:root :is(.tower) .library-panel .int-preset .btn { align-self: center; flex: none; }
+
+/* Docs */
+:root :is(.tower) .docs-drop { padding: 14px 16px; border: 1px dashed var(--line-strong); border-radius: 14px; background: none; }
+:root :is(.tower) .docs-drop small { font-size: 12.5px; }
+:root :is(.tower) .docs-drop-over { border-color: var(--green-text); background: var(--green-soft); }
+
+/* Notes & knowledge: what it is on the left, the controls on the right. */
+:root :is(.tower) .knowledge-panel { gap: 16px; }
+:root :is(.tower) .knowledge-panel > .ops-section { padding: 22px 24px; border-radius: var(--tile-radius); background: var(--panel); }
+:root :is(.tower) .knowledge-panel > .knowledge-section { display: grid; grid-template-columns: minmax(240px, 5fr) minmax(0, 8fr); gap: 16px 48px; align-items: start; }
+:root :is(.tower) .knowledge-panel :is(h2, h3) { margin: 0 0 6px; font: 600 17px/1.35 var(--font); letter-spacing: -0.015em; }
+:root :is(.tower) .knowledge-panel p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.knowledge-body { display: grid; gap: 14px; justify-items: start; }
+.knowledge-body > :is(.knowledge-grid, .knowledge-links) { width: 100%; }
+.knowledge-body .review-note { padding: 0; border: 0; background: none; }
+:root :is(.tower) .vault-empty { padding: 4px 0; border: 0; text-align: left; }
+
+/* Notifications */
+:root :is(.tower) .notify-view { gap: 16px; }
+:root :is(.tower) .notify-unread .ops-row-main strong::before { content: ''; align-self: center; width: 7px; height: 7px; margin-right: -2px; border-radius: 50%; background: var(--green-text); }
+
+/* ---------- Session history: one list per day ---------- */
+:root :is(.tower) .session-history { margin-top: 0; }
+:root :is(.tower) .history-list { gap: 0; border-radius: var(--tile-radius); background: var(--panel); overflow: hidden; }
+:root :is(.tower) .history-card { gap: 10px; padding: 18px 22px; border: 0; border-radius: 0; background: none; transition: background 160ms; }
+:root :is(.tower) .history-card:hover { background: var(--panel); }
+:root :is(.tower) .history-list > li + li { border-top: 1px solid var(--line); }
+:root :is(.tower) .history-card-foot { padding-top: 0; border-top: 0; }
+:root :is(.tower) .history-project select { height: 36px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+:root :is(.tower) .history-filters { gap: 6px; }
+:root :is(.tower) .history-filter { min-height: 32px; padding: 0 13px; border: 1px solid var(--line); border-radius: 99px; font-size: 13px; color: var(--text-2); }
+:root :is(.tower) .history-filter[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+:root :is(.tower) .history-filter[aria-pressed='true'] .history-filter-count { color: inherit; opacity: 0.7; }
+:root :is(.tower) .history-status-active::before { box-shadow: none; animation: none; }
+
+/* ---------- Foundry: columns as tiles, tickets as lighter tiles ---------- */
+:root :is(.tower) .foundry-column { padding: 14px; border: 0; border-radius: var(--tile-radius); background: var(--panel); }
+:root :is(.tower) .foundry-card { border-color: transparent; border-radius: 12px; background: var(--panel-3); }
+:root :is(.tower) .foundry-scroll { border: 0; border-radius: var(--tile-radius); background: var(--panel); }
+:root :is(.tower) .foundry-table th { background: var(--panel-solid); }
+:root[data-theme='light'] .tower .foundry-table th { background: #ffffff; }
+
+@media (max-width: 820px) {
+  :root :is(.tower) .library-panel .skills-layout { grid-template-columns: minmax(0, 1fr); }
+  :root :is(.tower) .library-panel .skills-list-wrap { max-height: 380px; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 960px) { :root :is(.tower) .knowledge-panel > .knowledge-section { grid-template-columns: minmax(0, 1fr); } }

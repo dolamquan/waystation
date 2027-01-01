@@ -19,13 +19,14 @@ interface Failure { readonly label: string; readonly message: string }
 const slotLabel = (slot: PresetSlot, index: number): string => slot.name ?? `${KIND_LABELS[slot.kind]} ${index + 1}`;
 
 /** Sequential on purpose: the daemon spawns a PTY per call, and ordered tiles beat a thundering herd. */
-async function launchAll(slots: readonly Slot[], cwd: string) {
+async function launchAll(slots: readonly Slot[], cwd: string, review: boolean) {
   const ids: string[] = [];
   const failedKeys = new Set<number>();
   const failures: Failure[] = [];
   for (const [index, slot] of slots.entries()) {
     try {
-      const { console: created } = await api.openConsole({ kind: slot.kind, cwd, ...(slot.name ? { name: slot.name } : {}) });
+      const reviewed = review && slot.kind === 'claude';
+      const { console: created } = await api.openConsole({ kind: slot.kind, cwd, ...(slot.name ? { name: slot.name } : {}), ...(reviewed ? { review: true } : {}) });
       ids.push(created.id);
     } catch (error) {
       failedKeys.add(slot.key);
@@ -90,6 +91,7 @@ export function LaunchComposer({ defaultCwd, notify, onLaunched, onClose, asTeam
   readonly asTeamByDefault?: boolean;
 }) {
   const [asTeam, setAsTeam] = useState(asTeamByDefault);
+  const [review, setReview] = useState(false);
   const [teamName, setTeamName] = useState('');
   const nextKey = useRef(0);
   const makeSlots = (source: readonly PresetSlot[]): Slot[] => source.map((slot) => ({ ...slot, key: nextKey.current++ }));
@@ -118,7 +120,7 @@ export function LaunchComposer({ defaultCwd, notify, onLaunched, onClose, asTeam
     if (!canLaunch) return;
     setBusy(true);
     setFailures([]);
-    const result = await launchAll(slots.map((slot) => ({ ...slot, name: slot.name?.trim() || undefined })), folder);
+    const result = await launchAll(slots.map((slot) => ({ ...slot, name: slot.name?.trim() || undefined })), folder, review);
     setBusy(false);
     const team = asTeam && result.ids.length >= 2 ? teamName.trim() || 'Team' : undefined;
     if (result.ids.length > 0) onLaunched(result.ids, team);
@@ -153,6 +155,13 @@ export function LaunchComposer({ defaultCwd, notify, onLaunched, onClose, asTeam
           {asTeam && <input className="text-input" value={teamName} maxLength={MAX_NAME_LENGTH} placeholder="Team name (optional)" aria-label="Team name"
             onChange={(event) => setTeamName(event.target.value)} />}
           {asTeam && <p className="console-note">The consoles open side by side in one frame you can move, pause, resume and hand tasks around in. Slot names become their roles (e.g. Lead, Reviewer).</p>}
+        </div>
+        <div className="composer-team">
+          <label className="composer-team-toggle">
+            <input type="checkbox" checked={review} onChange={(event) => setReview(event.target.checked)} />
+            Review mode: approve each change before it happens
+          </label>
+          {review && <p className="console-note">Claude Code consoles hold every edit, write and command for your approval on a review tile beside them; reading and searching are not held. Codex and shell slots start without review. You can switch it on or off for each agent later from its title bar.</p>}
         </div>
         {failures.length > 0 && <div className="composer-failures" role="alert">
           <strong>{failures.length} slot{failures.length === 1 ? '' : 's'} failed to start (the rest are running):</strong>

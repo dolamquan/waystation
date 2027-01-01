@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type TeamView } from '../../api.ts';
-import { MODEL_SUGGESTIONS, modelListId } from '../../models.ts';
+import { modelListId } from '../../models.ts';
+import { ModelDatalist } from '../ModelDatalist.tsx';
 import { Icon } from '../Icon.tsx';
 import { NewTeamMemberRow, toNewMember, type MemberDraft } from './NewTeamMemberRow.tsx';
 import type { RunAction } from './teamUi.ts';
@@ -75,9 +76,7 @@ export function AddMemberForm({ team, codexAvailable, isUnavailable, run, notify
         onMakeLead={() => undefined}
         onRemove={() => setDraft(undefined)}
       />
-      <datalist id={listId}>
-        {(MODEL_SUGGESTIONS[draft.vendor] ?? []).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-      </datalist>
+      <ModelDatalist id={listId} vendor={draft.vendor} />
       <p className="small muted">It gets its own worktree from {team.baseBranch}. The lead is told it joined and assigns it work.</p>
       <div className="team-add-member-actions">
         <button type="button" className="btn btn-small btn-ghost" onClick={() => setDraft(undefined)}>Cancel</button>

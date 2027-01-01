@@ -7,6 +7,9 @@
 .arch-save { flex: 1; color: var(--muted); font-size: 12px; }
 .arch-error { color: var(--red-text); padding: 10px 12px; background: var(--red-soft); border: 1px solid var(--red-line); border-radius: var(--radius-sm); margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
 .arch-error button { margin-left: 12px; }
+.arch-actions + .arch-error { margin-top: 12px; }
+.arch-delete-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; margin: 8px 0; background: var(--red-soft); border: 1px solid var(--red-line); border-radius: var(--radius-sm); font-size: 13px; }
+.arch-delete-confirm p { flex: 1 1 280px; margin: 0; overflow-wrap: anywhere; }
 .arch-create { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(220px, 1fr) minmax(180px, .7fr); align-items: end; gap: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; margin-bottom: 20px; }
 .arch-create h2 { margin: 0 0 8px; font-size: 19px; letter-spacing: -.02em; }
 .arch-create p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-2); max-width: 48ch; }
@@ -17,7 +20,7 @@
 .arch-palette h2 { font-size: 12px; font-weight: 600; margin: 0 0 8px; }
 .arch-palette p { color: var(--muted); font-size: 11px; line-height: 1.6; margin: 0 0 20px; }
 .arch-component { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 42px; padding: 8px; background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-2); cursor: grab; font: 12px var(--font); margin-bottom: 6px; }
-.arch-component span { flex: 1; text-align: left; }
+.arch-component > .arch-component-text { flex: 1; text-align: left; }
 .arch-component > svg:first-child, .arch-node-kind { color: var(--node-color); }
 .arch-component:hover { background: var(--panel-2); border-color: var(--line-strong); }
 .arch-component:disabled { opacity: .5; cursor: wait; }
@@ -76,7 +79,6 @@
 .architecture button:focus-visible, .architecture input:focus-visible, .architecture select:focus-visible, .architecture textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .architecture ::selection { background: var(--blue-soft); color: var(--text); }
 .architecture textarea, .architecture input { caret-color: var(--accent); }
-.arch-surface-tabs { display: flex; gap: 24px; margin-bottom: 22px; border-bottom: 1px solid var(--line); }
 .arch-surface-tabs .arch-surface-group > button { display: flex; align-items: center; gap: 8px; padding: 12px 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-2); font: 13px var(--font); cursor: pointer; }
 .arch-surface-tabs .arch-surface-group > button.selected { color: var(--text); border-bottom-color: var(--accent); }
 .arch-resource-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); align-items: end; gap: 16px; width: 100%; padding: 16px 0; border-top: 1px solid var(--line); }
@@ -139,10 +141,11 @@ button.agent-run-status { cursor: pointer; }
 .agent-event-kind { color: var(--muted); font-size: 11px; }
 .agent-event-kind.kind-error { color: var(--red-text); }.agent-event-kind.kind-approval { color: var(--amber-text); }
 .agent-run-approval { background: var(--amber-soft); border: 1px solid var(--amber-line); border-radius: var(--radius-sm); padding: 16px; margin-top: 20px; }
+.agent-run-approval .agent-run-feedback { display: grid; gap: 6px; margin: 12px 0 10px; color: var(--text-2); font-size: 12px; }
 .agent-run-approval h4 { color: var(--amber-text); font-size: 13px; margin: 0 0 8px; }
 .agent-run-approval p { color: var(--text-2); font-size: 11px; }
 .agent-run-notice { color: var(--text-2); font-size: 13px; line-height: 1.7; padding: 16px 0; }
-@media (max-width: 600px) { .agent-activity-heading { flex-wrap: wrap; } .agent-run-panel { padding: 16px; } .agent-run-panel > header { flex-wrap: wrap; } .agent-run-events li { grid-template-columns: 76px minmax(0, 1fr); gap: 6px; }.agent-run-events li > div { grid-column: 1 / -1; } .arch-router-rule > label { flex-basis: 100%; } .arch-surface-tabs { gap: 16px; }.arch-surface-tabs .arch-surface-group > button { font-size: 12px; } }
+@media (max-width: 600px) { .agent-activity-heading { flex-wrap: wrap; } .agent-run-panel { padding: 16px; } .agent-run-panel > header { flex-wrap: wrap; } .agent-run-events li { grid-template-columns: 76px minmax(0, 1fr); gap: 6px; }.agent-run-events li > div { grid-column: 1 / -1; } .arch-router-rule > label { flex-basis: 100%; } .arch-surface-tabs .arch-surface-group > button { font-size: 12px; } }
 .arch-runtime-fields { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; width: 100%; padding-top: 12px; border-top: 1px solid var(--line); }
 .arch-runtime-fields > label { flex: 1 1 160px; }
 .arch-runtime-fields > p, .arch-field-note { width: 100%; margin: 0; font-size: 11px; line-height: 1.6; color: var(--muted); }

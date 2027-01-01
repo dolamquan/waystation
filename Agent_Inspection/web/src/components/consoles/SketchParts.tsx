@@ -20,11 +20,11 @@ export function SketchGlyph({ variant }: { readonly variant: SketchVariant }) {
     case 'external': return <svg className="sketch-fill" viewBox="0 0 100 64" preserveAspectRatio="none" aria-hidden="true">
       <path d="M24 60 C8 60 2 50 4 40 C6 30 16 26 22 28 C24 12 40 4 54 8 C64 2 80 8 82 22 C94 22 99 34 96 44 C94 54 86 60 76 60 Z" vectorEffect="non-scaling-stroke" />
     </svg>;
-    case 'server': return <svg className="sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5" /><rect x="3" y="13" width="18" height="7" rx="1.5" /><path d="M7 7.5h.01M7 16.5h.01" /></svg>;
-    case 'gateway': return <svg className="sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V8l8-5 8 5v12M9 20v-6h6v6M2 20h20" /></svg>;
-    case 'cache': return <svg className="sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" /></svg>;
-    case 'queue': return <svg className="sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h3v12H4zM10.5 6h3v12h-3zM17 6h3v12h-3z" /></svg>;
-    case 'storage': return <svg className="sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4" /></svg>;
+    case 'server': return <Icon name="server" className="sketch-icon" />;
+    case 'gateway': return <Icon name="gateway" className="sketch-icon" />;
+    case 'cache': return <Icon name="cache" className="sketch-icon" />;
+    case 'queue': return <Icon name="queue" className="sketch-icon" />;
+    case 'storage': return <Icon name="layers" className="sketch-icon" />;
     default: return null;
   }
 }

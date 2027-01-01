@@ -1,0 +1,9 @@
+repo: local/pilot
+title: Add a slugify helper
+body: |
+  Add `slugify(text)` to src/text.js. We need it to turn post titles into URLs.
+acceptance:
+  - "`slugify('Hello, World!')` returns `hello-world`"
+  - Runs of spaces and punctuation become a single hyphen, with none at the start or end
+  - An empty string returns an empty string
+  - The cases above have tests

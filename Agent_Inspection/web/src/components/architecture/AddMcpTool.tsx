@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { request } from '../../api.ts';
 import { Icon } from '../Icon.tsx';
 import { StatusBadge } from './ArchitectureUI.tsx';
+import { AuthSecretPicker, NO_SAVED_SECRET, savedSecretFields, type AuthSecretChoice } from './AgentSecrets.tsx';
 import { exposedName, isAbort, isAuthError, MAX_MCP_TOOLS, message, SERVER_PREFIX, type AddTool, type McpSource, type ProbeResult, type ToolCatalog } from './toolCatalog.ts';
 
 type Choice = { kind: 'preset' | 'library' | 'connection'; id: string } | { kind: 'url' };
@@ -9,16 +10,20 @@ type Approval = 'always' | 'trust_read_only';
 
 interface Props { catalog: ToolCatalog; project: string; agentName: string; addTool: AddTool }
 
+/** How the server is signed in to: a pasted token wins; otherwise a key saved in Secrets (linked, not copied). */
+const credentialFields = (token: string, saved: AuthSecretChoice): Record<string, string> => token ? { token } : savedSecretFields(saved);
+
 /** Two steps: pick a server (and sign in if it needs it), then pick which of its tools the agent gets. Nothing is saved until the last button. */
 export function AddMcpTool({ catalog, project, agentName, addTool }: Props) {
   const [choice, setChoice] = useState<Choice>();
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
-  const [probe, setProbe] = useState<{ result: ProbeResult; source: McpSource; token: string }>();
+  const [saved, setSaved] = useState<AuthSecretChoice>(NO_SAVED_SECRET);
+  const [probe, setProbe] = useState<{ result: ProbeResult; source: McpSource; credential: Record<string, string> }>();
   if (probe) return <ChooseTools key={probe.result.label} probe={probe.result} agentName={agentName} onBack={() => setProbe(undefined)}
-    add={(allow, server, approval) => addTool({ kind: 'mcp', ...probe.source, ...(probe.token ? { token: probe.token } : {}), allow, server, approval })} />;
-  return <ChooseServer catalog={catalog} project={project} choice={choice} onChoice={next => { setChoice(next); setToken(''); }} url={url} onUrl={setUrl} token={token} onToken={setToken}
-    onConnected={(result, source) => setProbe({ result, source, token: token.trim() })} />;
+    add={(allow, server, approval) => addTool({ kind: 'mcp', ...probe.source, ...probe.credential, allow, server, approval })} />;
+  return <ChooseServer catalog={catalog} project={project} choice={choice} onChoice={next => { setChoice(next); setToken(''); setSaved(NO_SAVED_SECRET); }} url={url} onUrl={setUrl} token={token} onToken={setToken}
+    saved={saved} onSaved={setSaved} onConnected={(result, source, credential) => setProbe({ result, source, credential })} />;
 }
 
 function sourceOf(choice: Choice, url: string): McpSource {
@@ -30,10 +35,11 @@ function sourceOf(choice: Choice, url: string): McpSource {
 
 interface ServerProps {
   catalog: ToolCatalog; project: string; choice?: Choice; onChoice: (c: Choice) => void; url: string; onUrl: (v: string) => void;
-  token: string; onToken: (v: string) => void; onConnected: (result: ProbeResult, source: McpSource) => void;
+  token: string; onToken: (v: string) => void; saved: AuthSecretChoice; onSaved: (c: AuthSecretChoice) => void;
+  onConnected: (result: ProbeResult, source: McpSource, credential: Record<string, string>) => void;
 }
 
-function ChooseServer({ catalog, project, choice, onChoice, url, onUrl, token, onToken, onConnected }: ServerProps) {
+function ChooseServer({ catalog, project, choice, onChoice, url, onUrl, token, onToken, saved, onSaved, onConnected }: ServerProps) {
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [showToken, setShowToken] = useState(false);
   const tokenInput = useRef<HTMLInputElement>(null); const abort = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
@@ -42,34 +48,38 @@ function ChooseServer({ catalog, project, choice, onChoice, url, onUrl, token, o
   const tokenNeed: 'required' | 'optional' | 'none' = preset ? (preset.auth === 'token' ? 'required' : preset.auth === 'optional' ? 'optional' : 'none')
     : choice?.kind === 'url' || library ? 'optional' : 'none';
   const tokenHint = preset?.tokenHint || (library?.hasAuthorization ? 'The Library already has a token for this server. Paste one only to replace it.' : 'Only if the server asks for one. Sent as a Bearer token.');
-  const ready = !!choice && !busy && (choice.kind !== 'url' || /^https?:\/\/\S+$/i.test(url.trim())) && (tokenNeed !== 'required' || !!token.trim());
+  const usingSaved = tokenNeed !== 'none' && !!saved.secretId;
+  const ready = !!choice && !busy && (choice.kind !== 'url' || /^https?:\/\/\S+$/i.test(url.trim())) && (tokenNeed !== 'required' || usingSaved || !!token.trim());
 
   const connect = async () => {
     if (!choice || !ready) return;
     abort.current?.abort(); const controller = new AbortController(); abort.current = controller;
     setBusy(true); setError('');
     const source = sourceOf(choice, url);
+    const credential = tokenNeed === 'none' ? {} : credentialFields(usingSaved ? '' : token.trim(), saved);
     try {
-      const result = await request<ProbeResult>('POST', '/api/agent-tools/mcp/probe', { project, ...source, ...(token.trim() ? { token: token.trim() } : {}) }, controller.signal);
-      onConnected(result, source);
+      const result = await request<ProbeResult>('POST', '/api/agent-tools/mcp/probe', { project, ...source, ...credential }, controller.signal);
+      onConnected(result, source, credential);
     } catch (e) {
       if (isAbort(e)) return;
       const text = message(e); setError(text);
-      if (isAuthError(text) && tokenNeed !== 'none') requestAnimationFrame(() => tokenInput.current?.focus());
+      if (isAuthError(text) && tokenNeed !== 'none' && !usingSaved) requestAnimationFrame(() => tokenInput.current?.focus());
     } finally { if (abort.current === controller) setBusy(false); }
   };
   const select = (next: Choice) => { onChoice(next); setError(''); };
   const isChosen = (kind: Choice['kind'], id?: string) => choice?.kind === kind && (kind === 'url' || (choice as { id: string }).id === id);
 
   const connectPanel = (group: Choice['kind']) => choice?.kind !== group ? null : <div className="add-tool-connect">
-    {tokenNeed !== 'none' && <label className="add-tool-field">{tokenNeed === 'required' ? 'Access token' : 'Access token (optional)'}
+    {tokenNeed !== 'none' && <AuthSecretPicker project={project} value={saved} onChange={onSaved} autoSelect={tokenNeed === 'required'}
+      label={tokenNeed === 'required' ? 'Access token from Secrets' : 'Access token from Secrets (optional)'} pasteLabel={tokenNeed === 'required' ? 'Paste a token instead…' : 'None, or paste a token…'} />}
+    {tokenNeed !== 'none' && !usingSaved && <label className="add-tool-field">{tokenNeed === 'required' ? 'Access token' : 'Access token (optional)'}
       <span className="add-tool-secret"><input ref={tokenInput} className="text-input" type={showToken ? 'text' : 'password'} autoComplete="off" spellCheck={false} maxLength={8192} required={tokenNeed === 'required'}
         value={token} aria-invalid={!!error && isAuthError(error)} aria-describedby="add-tool-token-hint" onChange={e => onToken(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void connect(); } }} />
         <button type="button" className="btn btn-small btn-ghost" aria-pressed={showToken} onClick={() => setShowToken(v => !v)}>{showToken ? 'Hide' : 'Show'}</button></span>
       <small id="add-tool-token-hint">{tokenHint} Stored locally and never shown to the model.</small></label>}
     {error && <p className="arch-error" role="alert">{error}</p>}
     <div className="arch-actions"><button type="button" className="btn btn-go" disabled={!ready} onClick={() => { void connect(); }}><Icon name="link" size={14} />{busy ? 'Connecting…' : 'Connect'}</button>
-      {busy ? <small role="status">Asking the server which tools it offers. Nothing is saved yet.</small> : tokenNeed === 'required' && !token.trim() ? <small>Paste the token to continue.</small> : <small>Lists the server's tools. Nothing is saved yet.</small>}</div>
+      {busy ? <small role="status">Asking the server which tools it offers. Nothing is saved yet.</small> : tokenNeed === 'required' && !usingSaved && !token.trim() ? <small>Pick a saved key or paste the token to continue.</small> : <small>Lists the server's tools. Nothing is saved yet.</small>}</div>
   </div>;
 
   return <div className="add-tool-flow" aria-label="Choose a server">

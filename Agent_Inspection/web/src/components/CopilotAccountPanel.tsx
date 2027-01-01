@@ -52,7 +52,7 @@ export function CopilotAccountPanel({ compact = false }: { readonly compact?: bo
       <p>{account?.authenticated ? 'Ready to launch. Sessions report token usage, context and activity; account allowances appear in Usage.' : account?.message ?? 'Checking the local Copilot SDK sign-in.'}</p>
       {error && <p role="alert">{error}</p>}
       {step && <div role="status">
-        {url && <><a className="btn" href={url} target="_blank" rel="noreferrer">Sign in on GitHub<Icon name="arrow" size={14} /></a><p>After completing the browser sign-in, choose Continue.</p></>}
+        {url && <><a className="btn" href={url} target="_blank" rel="noreferrer">Sign in on GitHub<Icon name="external" size={14} /></a><p>After completing the browser sign-in, choose Continue.</p></>}
         {step.kind === 'input-required' && <label>{step.prompt}<input className="text-input" value={input} onChange={event => setInput(event.target.value)} autoComplete="off" /></label>}
         {step.kind === 'awaiting' && <p>Waiting for GitHub sign-in…</p>}
         {step.kind === 'needs-interaction' && <p>Continue to get the next sign-in step.</p>}

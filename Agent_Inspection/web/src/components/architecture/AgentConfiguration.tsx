@@ -64,7 +64,8 @@ export function NodeFields({ node, busy, save, documentId, revision, connections
       <label>Workflow timeout (seconds)<input className="text-input" type="number" min={10} max={3600} value={runtime.maxDurationSeconds ?? 900} onChange={e => runtimeChange({ maxDurationSeconds: Number(e.target.value) })} /></label>
       <label>Maximum workflow steps<input className="text-input" type="number" min={1} max={100} value={runtime.maxWorkflowSteps ?? 32} onChange={e => runtimeChange({ maxWorkflowSteps: Number(e.target.value) })} /></label>
       <label>Total token budget<input className="text-input" type="number" min={256} max={1000000} value={runtime.maxTotalTokens ?? 100000} onChange={e => runtimeChange({ maxTotalTokens: Number(e.target.value) })} /></label>
-      <p>The entry agent's limits apply to the whole workflow, including handoffs, loops and approval waits. Token limits stop further requests after reported usage reaches the budget; one provider response can cross the limit.</p>
+      <label>Cost limit (USD, optional)<input className="text-input" type="number" min={0.01} max={1000} step={0.01} placeholder="No limit" value={runtime.maxCostUsd ?? ''} onChange={e => runtimeChange({ maxCostUsd: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
+      <p>The entry agent's limits apply to the whole workflow, including handoffs, loops and approval waits. Token and cost limits stop further requests after reported usage reaches the budget; one provider response can cross the limit. Cost is a list-price estimate, so models without a known price (and subscription billing) are not capped by it.</p>
     </details>
     <button className="btn btn-go btn-small" disabled={busy || local.conflict || (!dirty && (node.kind !== 'agent' || !!node.runtime))}>{node.kind === 'agent' ? 'Save agent' : 'Save step'}</button>
     {node.kind === 'agent' && !node.runtime && <span className="arch-field-note">Save to enable individual tests.</span>}
@@ -90,7 +91,7 @@ function AgentTester({ documentId, node, revision, dirty, saving, onOpenAgent, o
     if (!run?.id) return;
     let active = true; let pending = false; const id = run.id;
     const poll = async () => { if (pending) return; pending = true; try { const next = await request<{ run: AgentRun }>('GET', `/api/agent-runs/${encodeURIComponent(id)}`); if (active) setRun(next.run); } catch (e) { if (active) setError((e as Error).message); } finally { pending = false; } };
-    void poll(); const timer = setInterval(() => { void poll(); }, 1200); return () => { active = false; clearInterval(timer); };
+    void poll(); const timer = setInterval(() => { if (!document.hidden) void poll(); }, 1200); return () => { active = false; clearInterval(timer); };
   }, [run?.id]);
   const start = async () => {
     if (starting || !input.trim() || dirty || !node.runtime) return;

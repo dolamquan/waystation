@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
+/** Canvas text opens its editor when clicked. */
+const write = async (page, field, text) => { await field.click(); await page.keyboard.press('Control+A'); await page.keyboard.insertText(text); };
 const base = process.env.CANVAS_VERIFY_URL ?? 'http://127.0.0.1:5186';
 mkdirSync('.impeccable/review', { recursive: true });
 const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
@@ -19,7 +21,7 @@ try {
   await page.route('**/api/**', route => {
     const request = route.request();
     if (request.method() === 'POST') requests.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
-    return route.fulfill({ json: { ok: true, message: 'Sent.', consoles: [], saved: [], providers: [], sessions: [], prerequisites: [], events: [], messages: [], channels: [], updates: [], notifications: [], unread: 0 } });
+    return route.fulfill({ json: { ok: true, message: 'Sent.', items: [], folders: [], tiles: [], consoles: [], saved: [], providers: [], sessions: [], prerequisites: [], events: [], messages: [], channels: [], updates: [], notifications: [], unread: 0 } });
   });
   await page.addInitScript(() => {
     localStorage.setItem('waystation-mode', 'consoles');
@@ -39,7 +41,7 @@ try {
     const stage = page.getByRole('region', { name: /^Interactive canvas/ });
     await page.getByRole('button', { name: 'Start with a note' }).click();
     const noteText = page.getByRole('textbox', { name: 'Note text', exact: true });
-    await noteText.fill('A space for people and agents to think together.');
+    await write(page, noteText, 'A space for people and agents to think together.');
     await page.getByRole('textbox', { name: 'Canvas name' }).fill('Our next idea');
     await page.getByRole('button', { name: 'mint color' }).click();
     assert.ok(await page.locator('.planning-note').evaluate(el => el.classList.contains('planning-color-mint')));
@@ -78,10 +80,10 @@ try {
     // Place text and a shape using the toolbar, then draw an arrow and a freehand stroke.
     await page.getByRole('button', { name: 'Text (T)', exact: true }).click();
     await page.mouse.click(box.x + 190, box.y + 160);
-    await page.getByRole('textbox', { name: 'Canvas text', exact: true }).fill('From a thought to something real');
+    await write(page, page.getByRole('textbox', { name: 'Canvas text', exact: true }), 'From a thought to something real');
     await page.getByRole('button', { name: 'Shape (R)', exact: true }).click();
     await page.mouse.click(box.x + 680, box.y + 300);
-    await page.getByRole('textbox', { name: 'Shape text', exact: true }).fill('Explore → build → review');
+    await write(page, page.getByRole('textbox', { name: 'Shape text', exact: true }), 'Explore → build → review');
     await page.getByRole('button', { name: 'blue color' }).click();
     await page.getByRole('button', { name: 'Arrow (A)', exact: true }).click();
     await page.mouse.move(box.x + 540, box.y + 300); await page.mouse.down(); await page.mouse.move(box.x + 650, box.y + 340, { steps: 6 }); await page.mouse.up();
@@ -134,7 +136,7 @@ try {
     await page.getByRole('button', { name: 'Enter Waystation', exact: true }).click();
     await stage.waitFor();
     console.log('Checking reload and agent handoff…');
-    assert.equal(await noteText.inputValue(), 'A space for people and agents to think together.');
+    assert.equal(await noteText.innerText(), 'A space for people and agents to think together.');
     assert.equal(await page.getByRole('textbox', { name: 'Canvas name' }).inputValue(), 'Our next idea');
     assert.equal(await page.getByLabel('Canvas drawing', { exact: true }).count(), 1);
     await page.getByRole('button', { name: 'Fit entire canvas', exact: true }).click();
@@ -181,7 +183,7 @@ try {
     console.log('Checking cross-window conflict and unreadable-board recovery…');
     // Simulate a second window saving while this window still has unsaved edits.
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await noteText.fill('My unsaved edits should survive.');
+    await write(page, noteText, 'My unsaved edits should survive.');
     await page.evaluate(() => {
       const key = 'waystation-planning-v1:all';
       const incoming = { version: 1, title: 'Other window', nodes: [] };
@@ -189,7 +191,7 @@ try {
       window.dispatchEvent(new StorageEvent('storage', { key, newValue: value, storageArea: localStorage }));
     });
     await page.getByText('Another window changed this board.', { exact: true }).waitFor();
-    assert.equal(await noteText.inputValue(), 'My unsaved edits should survive.');
+    assert.equal(await noteText.innerText(), 'My unsaved edits should survive.');
     await page.getByRole('button', { name: 'Keep my version', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.planning-heading [role="status"]')?.textContent?.startsWith('Saved locally'));
     assert.ok(await page.evaluate(() => localStorage.getItem('waystation-planning-v1:all').includes('My unsaved edits should survive')));

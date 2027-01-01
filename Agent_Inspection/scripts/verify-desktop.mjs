@@ -119,7 +119,7 @@ try {
   await ready(page);
   await page.getByRole('heading', { name: 'Set up your station' }).waitFor();
   await page.getByRole('button', { name: 'Explore with current settings' }).waitFor();
-  await until(() => page.locator('.desktop-checks > li').count().then((count) => count === 6), 'six prerequisite checks');
+  await until(() => page.locator('.desktop-checks > li').count().then((count) => count === 7), 'seven prerequisite checks');
   const initialInfo = readDaemon(home);
   assert.ok(await probeDaemon(initialInfo));
   const preferences = await page.evaluate(() => window.waystationDesktop.getSettings());
@@ -136,7 +136,7 @@ try {
   record('first-run setup, authenticated daemon, and isolated renderer');
 
   await page.getByRole('button', { name: 'Explore with current settings' }).click();
-  await page.getByRole('heading', { name: 'Your workspace', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Agent overview', exact: true }).waitFor();
   assert.equal(JSON.parse(readFileSync(join(home, 'desktop.json'), 'utf8')).setupComplete, true);
   await application.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, project);
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
@@ -152,7 +152,7 @@ try {
   assert.equal(rejection, true);
   await application.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].webContents.executeJavaScript('window.location.href = "file:///C:/Windows/win.ini"').catch(() => {}); });
   await pause(250);
-  assert.equal(await page.getByRole('heading', { name: 'Your workspace', exact: true }).isVisible(), true);
+  assert.equal(await page.getByRole('heading', { name: 'Agent overview', exact: true }).isVisible(), true);
   record('invalid native actions and filesystem navigation rejected');
 
   await page.getByRole('button', { name: 'Desktop setup', exact: true }).click();
@@ -161,7 +161,7 @@ try {
   await page.getByLabel('Codex CLI entry', { exact: true }).fill(fakeCodex);
   await page.getByRole('button', { name: 'Save paths & restart', exact: true }).click();
   await until(() => Boolean(readDaemon(home)?.pid !== initialInfo.pid && readDaemon(home)?.pid), 'daemon restart after preferences');
-  await page.getByRole('heading', { name: 'Your workspace', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Agent overview', exact: true }).waitFor();
   await ready(page);
   let info = readDaemon(home);
   assert.ok(!pidIsAlive(initialInfo.pid));
@@ -211,7 +211,7 @@ try {
   record('Quit releases held decisions, clears flags, and stops the owned daemon');
 
   ({ application, page } = await launch());
-  await ready(page); await page.getByRole('heading', { name: 'Your workspace', exact: true }).waitFor();
+  await ready(page); await page.getByRole('heading', { name: 'Agent overview', exact: true }).waitFor();
   assert.ok(!await page.getByRole('heading', { name: 'Set up your station' }).count());
   assert.deepEqual(await application.evaluate(({ BrowserWindow }) => { const { width, height } = BrowserWindow.getAllWindows()[0].getNormalBounds(); return { width, height }; }), { width: 900, height: 700 });
   info = readDaemon(home);
@@ -225,7 +225,7 @@ try {
   page = await recoveredWindow;
   page.setDefaultTimeout(60000);
   await ready(page);
-  await page.getByRole('heading', { name: 'Your workspace', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Agent overview', exact: true }).waitFor();
   assert.equal(readDaemon(home).pid, info.pid);
   record('renderer crash recovery preserves the running daemon');
   await quit(application);
@@ -249,7 +249,7 @@ try {
   await application.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }); });
   process.kill(failedInfo.pid);
   await until(() => Boolean(readDaemon(home)?.pid && readDaemon(home).pid !== failedInfo.pid), 'daemon crash recovery');
-  await page.getByRole('heading', { name: 'Your workspace', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Agent overview', exact: true }).waitFor();
   assert.ok(await probeDaemon(readDaemon(home)));
   record('daemon crash recovery and stale lock recovery');
   await quit(application);

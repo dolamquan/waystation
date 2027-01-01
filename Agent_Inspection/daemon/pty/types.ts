@@ -48,6 +48,8 @@ export type ConsoleServerMessage =
   | { readonly type: 'replay'; readonly data: string }
   | { readonly type: 'output'; readonly data: string }
   | { readonly type: 'exit'; readonly code: number }
+  /** The pseudo-terminal's columns and rows: every viewer draws this grid, so the layout is the same on every device. */
+  | { readonly type: 'size'; readonly cols: number; readonly rows: number }
   /** The console was removed from the board (dismissed, or the daemon is stopping). */
   | { readonly type: 'closed' };
 

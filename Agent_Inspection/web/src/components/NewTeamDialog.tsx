@@ -4,9 +4,10 @@ import { CopilotAccountPanel } from './CopilotAccountPanel.tsx';
 import { useState } from 'react';
 import { TEAM_PRESETS, type TeamPreset } from '../../../shared/teamPresets.ts';
 import { api, type TeamView } from '../api.ts';
-import { MODEL_SUGGESTIONS, modelListId } from '../models.ts';
+import { modelListId } from '../models.ts';
 import { Icon } from './Icon.tsx';
 import { Modal } from './Modal.tsx';
+import { ModelDatalist } from './ModelDatalist.tsx';
 import { ProjectFolderInput } from './ProjectFolderInput.tsx';
 import { useToolAvailability } from '../useToolAvailability.ts';
 import { NewTeamMemberRow, toNewMember, type MemberDraft } from './team/NewTeamMemberRow.tsx';
@@ -164,9 +165,7 @@ export function NewTeamDialog({ defaultCwd, onClose, onCreated, notify }: NewTea
           </button>
           {members.some(member => member.vendor === 'copilot') && <CopilotAccountPanel compact />}
           {providers.map(({ id: v, launchLabel }) => (
-            <datalist key={v} id={modelListId(v)}>
-              {(MODEL_SUGGESTIONS[v] ?? []).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </datalist>
+            <ModelDatalist key={v} id={modelListId(v)} vendor={v} />
           ))}
         </fieldset>
 

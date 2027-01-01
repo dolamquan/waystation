@@ -80,14 +80,14 @@ export function DocsPanel({ notify }: LibraryPanelProps) {
 
       {loadError && <div className="detail-load-error" role="alert"><p>Couldn’t load docs. {loadError}</p><button className="btn" onClick={() => void load()}>Try again</button></div>}
       {loading && <p className="workspace-loading" role="status">Loading documents…</p>}
-      {!loading && !loadError && docs.length === 0 && !open && <PanelEmpty icon="book" title="A spot for your project notes"><p>Drop in a Markdown file, or write a note for your agent to read.</p><button className="btn" onClick={() => setOpen({ kind: 'new' })}>Write a doc</button></PanelEmpty>}
+      {!loading && !loadError && docs.length === 0 && !open && <PanelEmpty icon="file" title="No context docs yet"><p>Drop in a Markdown file, or write a note for your agent to read.</p><button className="btn" onClick={() => setOpen({ kind: 'new' })}>Write a doc</button></PanelEmpty>}
       {docs.length > 0 && <div className="resource-toolbar"><label className="resource-search"><Icon name="search" size={16} /><input type="search" aria-label="Search context docs" placeholder="Search documents…" value={query} onChange={(e) => setQuery(e.target.value)} /></label><span className="resource-count">{docs.length} documents</span></div>}
       {query && !docs.some((doc) => `${doc.title} ${doc.filename ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())) && <PanelEmpty icon="search" title="No matching documents"><p>Try another title or filename.</p><button className="btn" onClick={() => setQuery('')}>Clear search</button></PanelEmpty>}
 
       <ul className="ops-list" aria-label="Context docs">
         {docs.filter((doc) => `${doc.title} ${doc.filename ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())).map((doc) => (
           <li key={doc.id} className={`ops-row${open?.kind === 'existing' && open.id === doc.id ? ' docs-row-open' : ''}`}>
-            <span className="docs-row-icon" aria-hidden="true"><Icon name="book" size={16} /></span>
+            <span className="docs-row-icon" aria-hidden="true"><Icon name="file" size={16} /></span>
             <div className="ops-row-main">
               <strong>{doc.title}</strong>
               <small>{[doc.filename, formatBytes(doc.bytes), `updated ${new Date(doc.updatedAt).toLocaleString()}`].filter(Boolean).join(' · ')}</small>

@@ -1,0 +1,101 @@
+import { dashboard, split } from '../../foundry/archive.ts';
+import { foundryActivity, foundryBoard, foundryChanges, foundryTicket } from '../../foundry/board.ts';
+import { foundryHome } from '../../foundry/config.ts';
+import { actOnRepo, actOnTicket, addIdea, addTicket, archiveFinished, isRefusal, setPaused, switchOff, switchOn, wakeAgent } from '../../foundry/control.ts';
+import { connectPhone, disconnectPhone } from '../../foundry/phone/link.ts';
+import { addRepo } from '../../foundry/repos.ts';
+import { UserError } from '../../userError.ts';
+import { r, type Handler, type Route } from './route.ts';
+
+/** Foundry's own refusals are answers for the operator, not server faults. */
+const route = (method: string, path: string, handler: Handler): Route => r(method, path, async context => {
+  try {
+    return await handler(context);
+  } catch (error) {
+    if (isRefusal(error)) throw new UserError((error as Error).message);
+    throw error;
+  }
+});
+
+function numberIn(value: string | undefined): number {
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id < 1) throw new UserError('Give a ticket or run number.');
+  return id;
+}
+
+/** The Foundry tab. Full-only for remote devices (the access default). `audit` records what the operator did. */
+export function foundryRoutes(audit: (kind: string, subject: string) => void, home = foundryHome()): Route[] {
+  return [
+    route('GET', '/api/foundry', () => ({ foundry: dashboard(foundryBoard(home, Date.now())) })),
+    route('GET', '/api/foundry/archive', () => ({ tickets: split(foundryBoard(home, Date.now()).tickets).hidden })),
+    route('POST', '/api/foundry/archive', () => {
+      const count = archiveFinished(home, Date.now());
+      audit('foundry_archive_finished', String(count));
+      return { ok: true, count };
+    }),
+    route('GET', '/api/foundry/tickets/:id', ({ params }) => ({ ticket: foundryTicket(home, numberIn(params[0])) })),
+    route('GET', '/api/foundry/tickets/:id/changes', async ({ params }) => ({ changes: await foundryChanges(home, numberIn(params[0])) })),
+    route('GET', '/api/foundry/runs/:id/activity', ({ params }) => ({ activity: foundryActivity(home, numberIn(params[0])) })),
+    route('POST', '/api/foundry/ideas', ({ body }) => {
+      const id = addIdea(home, body, Date.now());
+      audit('foundry_idea', String(id));
+      return { ok: true, id };
+    }),
+    route('POST', '/api/foundry/repos', async ({ body }) => {
+      const name = await addRepo(home, body);
+      audit('foundry_repo', name);
+      return { ok: true, name };
+    }),
+    route('POST', '/api/foundry/tickets', ({ body }) => {
+      const id = addTicket(home, body, Date.now());
+      audit('foundry_add', String(id));
+      return { ok: true, id };
+    }),
+    route('POST', '/api/foundry/tickets/:id/action', ({ params, body }) => {
+      const id = numberIn(params[0]);
+      actOnTicket(home, id, body, Date.now());
+      audit(`foundry_${(body as { action: string }).action}`, String(id));
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/repos/action', ({ body }) => {
+      const repo = actOnRepo(home, body);
+      audit(`foundry_repo_${(body as { action: string }).action}`, repo);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/start', () => {
+      switchOn(home);
+      audit('foundry_start', home);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/stop', () => {
+      switchOff(home);
+      audit('foundry_stop', home);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/agents/:name/wake', ({ params }) => {
+      wakeAgent(home, params[0]);
+      audit('foundry_wake', params[0]!);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/pause', () => {
+      setPaused(home, true);
+      audit('foundry_pause', home);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/resume', () => {
+      setPaused(home, false);
+      audit('foundry_resume', home);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/phone/connect', async ({ body }) => {
+      await connectPhone(home, body, Date.now());
+      audit('foundry_phone_connect', home);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/phone/disconnect', () => {
+      disconnectPhone(home);
+      audit('foundry_phone_disconnect', home);
+      return { ok: true };
+    }),
+  ];
+}

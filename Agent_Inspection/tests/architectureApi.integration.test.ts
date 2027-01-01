@@ -96,6 +96,28 @@ describe('architecture HTTP and agent tools', () => {
       tower.registry.upsert('architecture-test', agent);
     } finally { launch.mockRestore(); instruct.mockRestore(); }
   });
+  it('clears the architect conversation, stops its live session and leaves the workflow untouched', async () => {
+    const created = await call('POST', '/api/architectures', { project: PROJECT, graph: 'starter' });
+    const target = created.data.document.id as string; const clear = () => call('POST', `/api/architectures/${target}/chat/clear`, {});
+    const agent = makeAgent({ id: 'managed:architect-clear', tier: 'A', cwd: PROJECT, status: 'busy' });
+    tower.registry.upsert('architecture-clear-test', agent); tower.library.automation.architectures.attach(target, agent.id);
+    const stop = vi.spyOn(tower, 'stopAgent').mockRejectedValueOnce(new Error('Could not stop the session.')).mockResolvedValue(undefined);
+    try {
+      // A session that cannot be stopped stays attached, so it never keeps working out of sight.
+      expect((await clear()).status).not.toBe(200);
+      expect((await call('GET', `/api/architectures/${target}`)).data.agentId).toBe(agent.id);
+      expect((await clear()).status).toBe(200);
+      expect(stop).toHaveBeenCalledTimes(2); expect(stop).toHaveBeenLastCalledWith(agent.id);
+      const after = (await call('GET', `/api/architectures/${target}`)).data;
+      expect(after.agentId).toBeUndefined(); expect(after.agent).toBeUndefined(); expect(after.events).toEqual([]);
+      expect(after.document).toEqual(created.data.document);
+      // Clearing an empty chat is harmless, and an ended session needs no stop.
+      expect((await clear()).status).toBe(200);
+      tower.registry.upsert('architecture-clear-test', { ...agent, status: 'stopped' }); tower.library.automation.architectures.attach(target, agent.id);
+      expect((await clear()).data.agentId).toBeUndefined();
+      expect(stop).toHaveBeenCalledTimes(2);
+    } finally { stop.mockRestore(); }
+  });
   it('tests a saved individual agent with enforced runtime policy, rejects duplicate or stale tests, and keeps foreign credentials inaccessible', async () => {
     let document = (await call('GET', `/api/architectures/${id}`)).data.document;
     const node = document.nodes.find((n: any) => n.id === 'builder');

@@ -27,6 +27,19 @@ describe('sketch store', () => {
   });
 });
 
+describe('sketch change announcements', () => {
+  it('reports each saved revision, so open boards on other devices can fetch it at once', () => {
+    const db = new TowerStore(join(tempDir('sketch-db-'), 'state.db'));
+    try {
+      const changes: unknown[] = [];
+      const store = new SketchStore(db, (change) => changes.push(change));
+      store.replace('folder:c:/app', emptyPlanning(), 0);
+      expect(() => store.replace('folder:c:/app', emptyPlanning(), 0)).toThrow();
+      expect(changes).toEqual([{ project: 'folder:c:/app', revision: 1 }]);
+    } finally { db.close(); }
+  });
+});
+
 describe('sketch MCP tools', () => {
   it('lets an agent read and draw on its project sketch, with revision checks', async () => {
     const project = tempDir('sketch-project-');

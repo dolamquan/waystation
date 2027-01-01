@@ -1,0 +1,215 @@
+/* Phones and tablets, reached through remote access or a narrow window.
+   Loaded after shell.css and uses the same :root :is(.tower) scope, so it wins without !important.
+   Phone (≤700px): no sidebar; a compact top bar, a bottom tab bar in thumb reach, a sheet for everything else.
+   Tablet (701–1100px): the sidebar stays, the top bar stops wrapping and drops what the nav already offers.
+   Touch (pointer: coarse), any width: 40px+ targets and no hover-only affordances. */
+
+:root { --tabbar-h: 58px; --topbar-h-phone: 52px; }
+
+/* Hidden on wide screens; the phone block turns them on. */
+.mobile-tabbar, .topbar-brand { display: none; }
+
+/* ---------- Touch: bigger targets, no keyboard hints ---------- */
+@media (pointer: coarse) {
+  :root :is(.tower, .modal-backdrop) .btn { min-height: 40px; }
+  :root :is(.tower, .modal-backdrop) .btn-small { min-height: 36px; }
+  :root :is(.tower, .modal-backdrop) .icon-btn { width: 40px; height: 40px; }
+  :root :is(.tower) .chip { height: 36px; }
+  :root :is(.tower) .sidebar-nav button { height: 40px; }
+  :root :is(.tower) :is(.search-field, .sort-select, .view-toggle) { height: 40px; }
+  :root :is(.tower) .view-toggle button { min-width: 36px; }
+  :root :is(.tower) .world-tool { min-width: 36px; min-height: 36px; }
+  :root :is(.tower) .console-action { padding: 6px 10px; font-size: 12px; }
+  :root :is(.tower) .console-layout button { padding: 8px 12px; }
+  :root :is(.tower) .palette-trigger kbd { display: none; }
+  /* iOS zooms into any focused field under 16px. */
+  :root :is(.tower, .modal-backdrop) :is(input, select, textarea) { font-size: max(16px, 1em); }
+}
+
+/* ---------- Tablet and narrow desktop ---------- */
+@media (max-width: 1100px) {
+  :root :is(.tower) .topbar-actions .btn { white-space: nowrap; }
+  :root :is(.tower) .world-stats { white-space: nowrap; }
+  :root :is(.tower) .console-toolbar .console-switch { margin-left: 0; }
+  /* Two tiles side by side leave a tablet's terminals too narrow to read. */
+  .folder-section .console-tiles { grid-template-columns: minmax(0, 1fr); }
+  .folder-head small, .folder-head .project-tab-needs { flex: none; white-space: nowrap; }
+  .folder-head .folder-path { flex: 1; min-width: 0; }
+}
+@media (min-width: 701px) and (max-width: 1100px) {
+  :root .tower { --sidebar-w: 204px; }
+  :root :is(.tower) .palette-trigger .btn-label { min-width: 0; }
+}
+
+/* ---------- Phone ---------- */
+@media (max-width: 700px) {
+  html { -webkit-text-size-adjust: 100%; }
+  body { overscroll-behavior-y: none; }
+
+  /* Navigation moves to the tab bar and its sheet. */
+  :root :is(.tower) .sidebar,
+  :root .tower.workbench-content::before, :root .tower::before { display: none; }
+  :root :is(.tower) .main-shell { margin-left: 0; }
+
+  /* One compact, sticky row: mark + where you are + search. */
+  :root :is(.tower) .topbar {
+    position: sticky; top: 0; z-index: 26;
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 10px;
+    min-height: calc(var(--topbar-h-phone) + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+    background: color-mix(in srgb, var(--panel-solid) 78%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px);
+  }
+  :root :is(.tower) .topbar-brand { display: inline-flex; align-items: center; position: relative; flex: none; }
+  :root :is(.tower) .topbar-brand .brand-mark { width: 26px; height: 26px; }
+  :root :is(.tower) .topbar-brand .connection-dot { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border: 2px solid var(--bg); border-radius: 50%; box-shadow: none; }
+  :root :is(.tower) .topbar::before { display: none; }
+  :root :is(.tower) .topbar-title h1 { font-size: 17px; }
+  :root :is(.tower) .topbar-title p { display: none; }
+  :root :is(.tower) .topbar-actions { width: auto; flex: none; justify-content: flex-end; gap: 2px; }
+  /* Theme, hooks and standby live in the More sheet; the review count lives on its tab. */
+  :root :is(.tower) .topbar-actions > :not(.palette-trigger, .topbar-new) { display: none; }
+  :root :is(.tower) .topbar-new { min-height: 38px; padding: 0 12px; }
+  :root :is(.tower) .palette-trigger { width: 40px; min-height: 40px; padding: 0; border-color: transparent; background: transparent; color: var(--text-2); }
+  :root :is(.tower) .palette-trigger .btn-label, :root :is(.tower) .palette-trigger kbd { display: none; }
+  :root :is(.tower) .palette-trigger svg { width: 19px; height: 19px; }
+
+  /* Content clears the tab bar and the home indicator. */
+  :root :is(.tower) .dashboard-content {
+    padding: 16px max(14px, env(safe-area-inset-right)) calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 20px) max(14px, env(safe-area-inset-left));
+  }
+
+  /* Station: title + controls, then stats; the canvas runs edge to edge. */
+  :root :is(.tower) .agent-world { margin-left: calc(-1 * max(14px, env(safe-area-inset-left))); margin-right: calc(-1 * max(14px, env(safe-area-inset-right))); }
+  .world-toolbar { gap: 10px; padding: 10px 14px; }
+  .world-stats { gap: 14px; font-size: 13px; }
+
+  /* Fleet: summary as a tight 2×2, toolbar stacked, one card per row. */
+  :root :is(.tower) .fleet-metrics .metric { padding: 12px 14px; }
+  :root :is(.tower) .fleet-metrics .metric-value { font-size: 20px; }
+  :root :is(.tower) .fleet-metrics .metric-note { display: none; }
+  :root :is(.tower) .section-heading { flex-wrap: wrap; gap: 6px; }
+  :root :is(.tower) .section-heading p { display: none; }
+  :root :is(.tower) .fleet-toolbar { flex-direction: column; align-items: stretch; gap: 10px; }
+  :root :is(.tower) .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; }
+  :root :is(.tower) .filters .chip { flex: none; }
+  :root :is(.tower) .fleet-tools { display: flex; gap: 8px; width: 100%; }
+  :root :is(.tower) .fleet-tools .search-field { flex: 1; min-width: 0; }
+  :root :is(.tower) .grid { grid-template-columns: minmax(0, 1fr); }
+
+  /* Section tabs (usage, library, ...): one swipeable row instead of a wrapped block. */
+  :root :is(.tower) .section-tabs:not(.section-tabs-cards) {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -14px; padding-inline: 14px;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 24px), transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 24px), transparent);
+  }
+  :root :is(.tower) .section-tabs:not(.section-tabs-cards)::-webkit-scrollbar { display: none; }
+  :root :is(.tower) .section-tabs:not(.section-tabs-cards) > button { flex: none; min-height: 44px; padding: 0 12px; }
+
+  /* Console board: one swipeable control strip; tiles stack; meta that doesn't fit goes. */
+  .dashboard-content[data-view="consoles"] { padding: 8px 0 calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 8px); }
+  :root :is(.tower) .console-board {
+    height: calc(100dvh - var(--topbar-h-phone) - env(safe-area-inset-top) - var(--tabbar-h) - env(safe-area-inset-bottom) - 16px);
+    min-height: 24rem; padding: 10px 0 0; border-radius: 0; gap: 10px;
+  }
+  .console-toolbar {
+    flex-wrap: nowrap; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 0 12px 2px;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+            mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  }
+  .console-toolbar::-webkit-scrollbar { display: none; }
+  .console-toolbar > * { flex: none; }
+  .console-toolbar .btn { min-height: 38px; }
+  /* Switching back to the station is the Overview tab. */
+  .console-toolbar > .btn:last-child { display: none; }
+  .console-board > :not(.console-toolbar) { margin-inline: 10px; }
+  .console-head { gap: 6px; padding: 6px 6px 6px 10px; min-height: 44px; }
+  .console-head .console-meta, .console-head .console-badge { display: none; }
+  .console-name { flex: 1; min-width: 0; font-weight: 600; }
+  .folder-section .console-tiles { grid-auto-rows: minmax(20rem, 60dvh); }
+  .folder-head .folder-path { display: none; }
+
+  /* Agent drawer: a full-screen page above the tab bar. */
+  :root :is(.tower) .drawer {
+    width: 100vw; border-left: 0; z-index: 32;
+    padding: 0 max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+  :root :is(.tower) .drawer-head { padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: 14px; }
+  .drawer-title { font-size: 20px; margin: 6px 0 8px; }
+
+  /* Dialogs: bottom sheets that fit the screen. */
+  :root .modal-backdrop { align-items: flex-end; padding: 0; }
+  :root :is(.modal-backdrop) .modal {
+    width: 100%; max-width: none; max-height: calc(100dvh - env(safe-area-inset-top) - 24px);
+    border-radius: 16px 16px 0 0; border-bottom: 0;
+    --modal-pad: 20px; --modal-pad-bottom: calc(var(--modal-pad) + env(safe-area-inset-bottom));
+  }
+
+  :root .toasts { left: 12px; right: 12px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 10px); }
+  :root .toast { max-width: none; }
+
+  /* ---------- Tab bar ---------- */
+  .mobile-tabbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 27;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
+    background: color-mix(in srgb, var(--panel-solid) 84%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(16px); backdrop-filter: saturate(1.4) blur(16px);
+    border-top: 1px solid var(--line);
+  }
+  .mobile-tab {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-width: 0; padding: 6px 2px 4px; border: 0; background: transparent;
+    color: var(--muted); font: 500 10.5px/1.1 var(--font); letter-spacing: 0.005em;
+    -webkit-tap-highlight-color: transparent; cursor: pointer;
+    transition: color 140ms;
+  }
+  .mobile-tab-icon { position: relative; display: grid; place-items: center; width: 44px; height: 26px; border-radius: 999px; transition: background 160ms; }
+  .mobile-tab-on { color: var(--text); }
+  .mobile-tab-on .mobile-tab-icon { background: var(--panel-3); }
+  .mobile-tab:active .mobile-tab-icon { background: var(--panel-2); }
+  .mobile-tab:focus-visible { outline: none; }
+  .mobile-tab:focus-visible .mobile-tab-icon { box-shadow: 0 0 0 2px var(--faint); }
+  .mobile-tab-icon .mobile-badge { position: absolute; top: -4px; left: 26px; }
+
+  .mobile-badge {
+    min-width: 17px; height: 17px; padding: 0 5px; display: inline-grid; place-items: center;
+    border-radius: 999px; background: var(--panel-3); color: var(--text-2);
+    font: 600 10px/1 var(--mono); font-variant-numeric: tabular-nums;
+  }
+  .mobile-badge-alert { background: var(--amber); color: var(--bg); box-shadow: 0 0 0 2px var(--bg-2); }
+
+  /* ---------- More sheet ---------- */
+  .mobile-scrim { position: fixed; inset: 0; z-index: 44; background: var(--overlay); }
+  .mobile-sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 32px); overflow-y: auto; overscroll-behavior: contain;
+    padding: 8px max(12px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    background: var(--panel-solid); border-top: 1px solid var(--line-strong); border-radius: 18px 18px 0 0;
+    box-shadow: 0 -24px 60px -24px var(--shadow-ink); color: var(--text);
+  }
+  .mobile-sheet-grip { width: 36px; height: 4px; margin: 0 auto 10px; border-radius: 999px; background: var(--line-strong); }
+  .mobile-sheet-list { display: grid; gap: 2px; }
+  .mobile-row {
+    display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px;
+    border: 0; border-radius: 10px; background: transparent; color: var(--text-2);
+    font: 500 15px var(--font); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .mobile-row > svg { color: var(--muted); flex: none; }
+  .mobile-row > span:first-of-type { flex: 1; min-width: 0; }
+  .mobile-row:active { background: var(--panel-2); }
+  .mobile-row-on { background: var(--panel-3); color: var(--text); }
+  .mobile-row-on > svg { color: var(--text); }
+  .mobile-sheet-actions {
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px;
+    margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line);
+  }
+  .mobile-action {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    min-height: 64px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--bg-2); color: var(--text-2); font: 500 12px var(--font); cursor: pointer;
+  }
+  .mobile-action:active { background: var(--panel-2); }
+  .mobile-sheet-status { margin: 12px 4px 0; font-size: 12px; color: var(--faint); text-align: center; }
+}

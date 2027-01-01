@@ -11,7 +11,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const require = createRequire('C:/Users/jackd/AppData/Local/agent-tower/teams/55d58c/recorder/Agent_Inspection/package.json');
+const require = createRequire(new URL('../../Agent_Inspection/package.json', import.meta.url));
 const { chromium } = require('playwright-core');
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TEAM = join(HERE, '..', '..', '..');

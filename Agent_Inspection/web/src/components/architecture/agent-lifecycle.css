@@ -2,15 +2,17 @@
    Neutral surfaces; status colour only for pass/fail and stage. Tokens come from theme.css. */
 
 /* ---- Lifecycle navigation ---- */
-:root .tower .architecture > .arch-surface-tabs { gap: 0; }
-.arch-surface-group { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
-.arch-surface-group + .arch-surface-group { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--line); }
-.arch-surface-group-label { padding-right: 4px; color: var(--muted); font-size: 10px; font-weight: 550; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.arch-surface-group { display: flex; align-items: center; gap: 0; flex: 0 0 auto; }
+.arch-surface-group + .arch-surface-group { margin-left: 8px; padding-left: 8px; background: linear-gradient(var(--line-strong), var(--line-strong)) left center / 1px 16px no-repeat; }
 .arch-surface-tabs .arch-surface-group > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.arch-surface-tabs > .arch-advanced-toggle { margin-left: auto; flex: none; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: 500 12.5px var(--font); white-space: nowrap; cursor: pointer; }
+.arch-surface-tabs > .arch-advanced-toggle:hover, .arch-surface-tabs > .arch-advanced-toggle[aria-pressed="true"] { color: var(--text); }
+.arch-surface-tabs > .arch-advanced-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.architecture .arch-workflow-runner .arch-run-hint { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12px; }
 
 /* ---- Release ---- */
-.release-explainer { display: flex; align-items: start; gap: 9px; margin: 0 0 20px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); color: var(--text-2); font-size: 12px; line-height: 1.7; max-width: 90ch; }
-.release-explainer > svg { flex-shrink: 0; margin-top: 2px; color: var(--accent); }
+.release-explainer { display: flex; align-items: start; gap: 9px; margin: 0 0 20px; color: var(--muted); font-size: 12px; line-height: 1.7; max-width: 90ch; }
+.release-explainer > svg { flex-shrink: 0; margin-top: 2px; color: var(--faint); }
 .release-production { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; font-size: 13px; color: var(--text-2); }
 .release-production strong { color: var(--text); font-weight: 600; }
 .release-versions { list-style: none; margin: 0 0 28px; padding: 0; display: grid; gap: 12px; }
@@ -108,7 +110,6 @@
 .sandbox-run-link code { font: 11px var(--mono); }
 
 @media (max-width: 600px) {
-  .arch-surface-group + .arch-surface-group { margin-left: 6px; padding-left: 6px; }
   .eval-pass-rate > strong { font-size: 32px; }
   .release-version { padding: 14px; }
 }

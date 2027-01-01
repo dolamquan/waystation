@@ -1,3 +1,4 @@
+import { parseRichText, runsOf, type RichNode, type RichRun } from '../../../../shared/richText.ts';
 import { linkEnds, type PlanningDocument, type PlanningNode } from './planningBoard.ts';
 
 const PAPER = { sand: '#eed69c', mint: '#b9dbc6', rose: '#e4bdc9', blue: '#b9cfeb' };
@@ -77,11 +78,68 @@ export async function renderPlanningImage(doc: PlanningDocument, nodes: readonly
         if (node.kind === 'shape') { ctx.strokeStyle = SHAPE_INK[node.color]; ctx.lineWidth = 1; ctx.stroke(); }
       }
       ctx.fillStyle = node.kind === 'text' ? PAPER[node.color] : node.kind === 'shape' ? SHAPE_INK[node.color] : INK[node.color];
-      wrappedText(node.text, 18, node.kind === 'text' ? 20 : 36, node.width - 36, node.height - 50, node.kind === 'text' ? 24 : 20, node.kind === 'shape');
+      drawRichText(ctx, node.text, { x: 18, y: node.kind === 'text' ? 20 : 36, width: node.width - 36, height: node.height - 50 }, node.kind === 'text' ? 24 : 20, node.kind === 'shape');
     }
     ctx.restore();
   }
   return canvas.toDataURL('image/png');
+}
+
+interface TextLine { readonly runs: readonly RichRun[]; readonly indent: number; readonly scale: number; readonly bold: boolean; readonly bullet?: string }
+const HEADING_SCALE: Readonly<Record<number, number>> = { 1: 1.6, 2: 1.35, 3: 1.15 };
+
+/** Formatted text as a flat list of lines, each with its indent (in ems), size and list marker. */
+function textLines(nodes: readonly RichNode[] = [], indent = 0): TextLine[] {
+  return nodes.flatMap((node): TextLine[] => {
+    const line = { runs: runsOf(node), indent: indent + 1.5 * (Number(node.attrs?.indent) || 0), scale: 1, bold: false };
+    switch (node.type) {
+      case 'heading': return [{ ...line, scale: HEADING_SCALE[Number(node.attrs?.level)] ?? 1, bold: true }];
+      case 'horizontalRule': return [{ ...line, runs: [{ text: '———', marks: {} }] }];
+      case 'codeBlock': return (node.content?.[0]?.text ?? '').split('\n').map((text) => ({ ...line, runs: [{ text, marks: { code: 'on' } }] }));
+      case 'blockquote': return textLines(node.content, indent + 1);
+      case 'bulletList': case 'orderedList': case 'taskList': return (node.content ?? []).flatMap((item, index) => {
+        const bullet = node.type === 'orderedList' ? `${Number(node.attrs?.start ?? 1) + index}.` : node.type === 'taskList' ? (item.attrs?.checked ? '☑' : '☐') : '•';
+        return textLines(item.content, indent + 1.5).map((entry, at) => (at === 0 ? { ...entry, bullet } : entry));
+      });
+      default: return [line];
+    }
+  });
+}
+
+/** Draws formatted text wrapped inside a box; what does not fit is left out. */
+function drawRichText(ctx: CanvasRenderingContext2D, markdown: string, box: { x: number; y: number; width: number; height: number }, base: number, centered: boolean): void {
+  ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  let top = box.y;
+  for (const line of textLines(parseRichText(markdown).content)) {
+    const size = base * line.scale, left = line.indent * base, room = Math.max(size, box.width - left);
+    const font = (marks: RichRun['marks']) => `${marks.italic ? 'italic ' : ''}${line.bold || marks.bold ? '700 ' : ''}${size}px ${marks.code ? '"Geist Mono", monospace' : marks.font ? `"${marks.font}", sans-serif` : '"Source Sans 3", sans-serif'}`;
+    let row: { readonly text: string; readonly marks: RichRun['marks']; readonly width: number }[] = [], used = 0, first = true;
+    const flush = () => {
+      if (top > box.y + box.height - size) return;
+      // List items stay left aligned in a centred shape, as on the board.
+      let x = box.x + left + (centered && !line.indent ? (room - used) / 2 : 0);
+      if (first && line.bullet) { ctx.font = font({}); ctx.fillText(line.bullet, x - 1.2 * base, top); }
+      for (const piece of row) {
+        ctx.font = font(piece.marks); ctx.fillText(piece.text, x, top);
+        const thickness = Math.max(1, size / 16);
+        if (piece.marks.underline || piece.marks.link) ctx.fillRect(x, top + size * 1.02, piece.width, thickness);
+        if (piece.marks.strike) ctx.fillRect(x, top + size * 0.55, piece.width, thickness);
+        x += piece.width;
+      }
+      row = []; used = 0; first = false; top += size * 1.4;
+    };
+    for (const run of line.runs) {
+      ctx.font = font(run.marks);
+      // Whole words where they fit; a longer one (an address) is split so it never spills over its neighbours.
+      for (const word of run.text.split(/(\s+)/).filter(Boolean).flatMap((part) => (ctx.measureText(part).width > room ? [...part] : [part]))) {
+        const width = ctx.measureText(word).width;
+        if (used + width > room && row.length) { flush(); ctx.font = font(run.marks); if (!word.trim()) continue; }
+        row.push({ text: word, marks: run.marks, width }); used += width;
+      }
+    }
+    flush();
+    if (top > box.y + box.height - base) return;
+  }
 }
 
 const TINT = { sand: '#f1b54a', mint: '#4fd394', rose: '#f47a72', blue: '#7fb2ff' };

@@ -10,11 +10,13 @@ import { describeToolInput, summarize } from './domain/text.ts';
 import { TowerStore } from './store/db.ts';
 import { InterceptionManager } from './hooks/interceptions.ts';
 import { SessionFlags } from './hooks/sessionFlags.ts';
-import { hooksInstalled, installHooks, uninstallHooks } from './hooks/installer.ts';
+import { PASS_DECISION, ReviewModes, type PassDecision } from './review/reviewMode.ts';
+import { hooksInstalled, installHooks, refreshHookFiles, uninstallHooks } from './hooks/installer.ts';
 import { ClaudeSessionsCollector } from './collectors/claudeSessions.ts';
 import { CodexSessionsCollector, threadLockHeld } from './collectors/codexSessions.ts';
 import { ProcessCollector } from './collectors/observedProcesses.ts';
 import { DiscoveryCatalog } from './collectors/discoveryCatalog.ts';
+import { ClaudeModels } from './managed/claudeModels.ts';
 import { CopilotAccount } from './managed/copilotAccount.ts';
 import { ProviderRegistry } from './managed/providerRegistry.ts';
 import { ManagedAgents, validateLaunch } from './managed/managedAgents.ts';
@@ -25,11 +27,12 @@ import type { TeamManager } from './teams/teamManager.ts';
 import { killRefusal, lookupProcess, stopProcessTree } from './actions/kill.ts';
 import { VSCodeBridge } from './actions/vscodeBridge.ts';
 import { PtyManager } from './pty/ptyManager.ts';
+import { ConsoleLimit } from './pty/consoleLimit.ts';
 import { createConsoleStore } from './pty/consoleStore.ts';
 import { spawnNodePty } from './pty/nodePtySpawn.ts';
 import { ConsoleAttention } from './pty/consoleAttention.ts';
 import { ConsoleAgentLinker } from './pty/consoleAgentLink.ts';
-import { isConsoleKind } from './pty/types.ts';
+import { isConsoleKind, type ConsoleInfo } from './pty/types.ts';
 import { attachSkillToProject, listSkills, skillInstruction } from './actions/skills.ts';
 import {
   PROJECT_ROOT, defaultLauncherCommand, manualAttachCommand, openAttachTerminal, openLauncherTerminal, type LauncherCommand, type TerminalTarget,
@@ -51,6 +54,14 @@ import { MessageQueue, QueueError } from './sessions/messageQueue.ts';
 import { SessionHistory } from './sessions/history.ts';
 import { MANAGED_SOURCE, TowerCli } from './towerCli.ts';
 import { TowerTeams } from './towerTeams.ts';
+import { hookGateDecision, wireReview, type ReviewWiring } from './towerReview.ts';
+import { SAFE_ID as SAFE_SESSION_ID } from './hooks/hookLogic.mjs';
+import type { ReviewService } from './review/service.ts';
+import type { KnowledgeService } from './knowledge/service.ts';
+import { isInside } from './managed/writeGuard.ts';
+import { ResearchService } from './research/service.ts';
+import { LibraryIndex } from './knowledge/libraryIndex.ts';
+import { Vaults } from './knowledge/vaults.ts';
 import { ChannelManager } from './channels/channelManager.ts';
 import { CHANNEL_CLI_SCRIPT } from './channels/skillInstall.ts';
 import { scanProcesses } from './collectors/processScanner.ts';
@@ -68,6 +79,8 @@ export interface TowerOptions {
   /** Isolated execution for factory integration tests; production uses managed providers. */
   readonly factoryHost?: FactoryHost;
   readonly factoryRoot?: string;
+  /** Where research projects live. Tests point this at a temp folder. */
+  readonly researchRoot?: string;
   /** Where library files live. Tests point these at temp folders. */
   readonly libraryPaths?: Partial<LibraryDeps['paths']>;
   /** Secrets file; defaults to the real one, or memory when the database is in memory. */
@@ -92,8 +105,12 @@ function isolated(label: string, fn: () => void): void {
 
 const MAX_INSTRUCTION_CHARS = 8000;
 const HOOKS_REFRESH_MS = 5000;
+/** Codex lets go of a thread's lock about 0.2 s after its console is closed. */
+const CODEX_RELEASE_MS = 500;
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
 const CONTENTION_REFRESH_MS = 30_000;
+/** How often to look for second-opinion reviewers whose reviewed agent has closed. */
+const ORPHANED_REVIEWER_SWEEP_MS = 15_000;
 /** How long a finished managed agent stays visible before it is removed. */
 const MANAGED_LINGER_MS = 5 * 60 * 1000;
 
@@ -107,12 +124,16 @@ const installerPaths = {
 export class Tower {
   readonly registry = new AgentRegistry();
   readonly interceptions = new InterceptionManager();
+  /** Agents in review mode: changes wait for the operator, reads pass (see review/reviewMode.ts). */
+  readonly reviewModes = new ReviewModes();
   /** Files that agents in the same checkout both wrote recently. */
   readonly contention = new ContentionTracker((agentId) => this.registry.get(agentId));
   readonly flags = new SessionFlags();
   readonly terminals = new VSCodeBridge(claudePaths.sessions, () => { void this.claude.scan(); });
   /** The console board's real terminals (Claude Code, Codex or a shell), one pseudo-terminal each. */
   readonly consoles: PtyManager;
+  /** How many consoles may run at once: environment, then saved setting, then default. */
+  readonly consoleLimit: ConsoleLimit;
 
   /** Publish agents and their console ownership together, after discovery has finished linking them. */
   async consoleBoardSnapshot() {
@@ -129,6 +150,7 @@ export class Tower {
   readonly discovery: DiscoveryCatalog;
   readonly providers: ProviderRegistry;
   readonly copilotAccount = new CopilotAccount();
+  readonly claudeModels = new ClaudeModels();
   private shuttingDown = false;
   private readonly delivering = new Set<string>();
   private readonly recovering = new Set<string>();
@@ -167,11 +189,13 @@ export class Tower {
   });
 
   constructor(dbPath: string = paths.database, options: TowerOptions = {}) {
+    this.researchRoot = options.researchRoot ?? paths.researchDir;
     this.launchTerminal = options.openTerminal ?? ((target) => openAttachTerminal(target, paths.towerHome));
     this.store = new TowerStore(dbPath);
     // An in-memory tower (tests) must not read or write the operator's real saved consoles.
     const consolesFile = options.consolesFile ?? (dbPath === ':memory:' ? undefined : paths.consolesFile);
-    this.consoles = new PtyManager(spawnNodePty, Date.now, consolesFile ? createConsoleStore(consolesFile) : undefined);
+    this.consoleLimit = new ConsoleLimit(this.store);
+    this.consoles = new PtyManager(spawnNodePty, Date.now, consolesFile ? createConsoleStore(consolesFile) : undefined, () => this.consoleLimit.current());
     this.consoleAttention = new ConsoleAttention({
       consoles: this.consoles,
       sessionPid: async (sessionId) => (this.claude.sessionFileFor(sessionId) ?? await this.claude.readSessionFile(sessionId))?.pid,
@@ -220,6 +244,10 @@ export class Tower {
       onAgent: (agent) => {
         if (this.cli.isHandedOff(agent.id)) return;
         this.registry.upsert(MANAGED_SOURCE, agent);
+        // A second-opinion reviewer never outlives the agent it reviews.
+        if (!this.shuttingDown && agent.status === 'stopped') isolated('end reviewers', () => { void this.reviewWiring?.review.endReviewers(agent.id, 'agent stopped'); });
+        // "Require my review": a turn that changed files stops here (no queued delivery, no team hand-off) until decided.
+        if (!this.shuttingDown && this.reviewWiring?.holds.onAgentUpdate(agent)) return;
         if (!this.shuttingDown && agent.status === 'idle') queueMicrotask(() => { void this.deliverQueued(agent.id); });
         if (!this.shuttingDown && agent.lastError) this.holdMessages(agent.id, 'The current turn failed. Review pending messages before continuing.');
         isolated('team onAgent', () => this.teams.onAgent(agent));
@@ -229,7 +257,12 @@ export class Tower {
         isolated('team onAgentEvent', () => this.teams.onAgentEvent(event));
       },
       onExit: (agentId) => this.onManagedExit(agentId),
+      reviewGate: async (agentId, command) => {
+        const decision = await this.review.gateDecision(agentId, command);
+        return decision.allow ? undefined : decision.message;
+      },
       requestDecision: (item, signal) => {
+        if (this.reviewModes.passes(item.agentId, item.toolName)) return Promise.resolve({ behavior: 'allow', updatedInput: item.input });
         const { id, decision } = this.interceptions.request(item, timings.hookDecisionTimeoutMs);
         signal?.addEventListener('abort', () => this.interceptions.cancel(id), { once: true });
         return decision;
@@ -288,6 +321,10 @@ export class Tower {
     }, options.factoryRoot ?? join(paths.towerHome, 'factory'));
     this.registry.on('agents', () => { if (!this.shuttingDown) this.consoleLinks.request(); });
     this.consoles.on('changed', () => { if (!this.shuttingDown) this.consoleLinks.request(); });
+    // Its session is over: look again soon, so it does not linger on the board as an observed one until the next poll.
+    this.consoles.on('closing', (info: ConsoleInfo) => {
+      if (info.kind === 'codex') setTimeout(() => { if (!this.shuttingDown) void this.codex.scan(); }, CODEX_RELEASE_MS).unref();
+    });
     this.registry.on('agents', agents => {
       if (!this.shuttingDown) this.history.sync(agents, id => this.teams.list().find(team => team.members.some(member => member.agentId === id))?.id);
     });
@@ -325,11 +362,70 @@ export class Tower {
       instruct: (agentId, text) => this.instruct(agentId, text),
       audit: (action, target, detail) => this.store.audit(action, target, detail),
     }, this.store, { cliScript: CHANNEL_CLI_SCRIPT });
+    this.vaults = new Vaults({
+      store: this.store, index: new LibraryIndex(dbPath === ':memory:' ? ':memory:' : paths.libraryIndexFile),
+      audit: (action, target, detail) => this.store.audit(action, target, detail),
+    });
+    this.reviewWiring = wireReview(this, this.vaults);
+    this.review = this.reviewWiring.review;
+    this.knowledge = this.reviewWiring.knowledge;
+    this.research = new ResearchService({
+      store: this.store,
+      root: this.researchRoot,
+      liveAgent: (id) => this.registry.get(id),
+      savedAgent: (id) => this.sessionAgent(id),
+      launch: (request, agentId, research) => this.launch(request, { agentId, research }),
+      instruct: (agentId, text) => this.instruct(agentId, text),
+      setModel: (agentId, model) => this.setResearchModel(agentId, model),
+      stop: (agentId) => this.stopAgent(agentId),
+      vault: () => this.knowledge.vault(),
+      vaults: this.vaults,
+      connectors: this.library.connectors,
+      audit: (action, target, detail) => this.store.audit(action, target, detail),
+    });
+    this.registry.on('event', (event) => isolated('research conversation', () => this.research.observe(event)));
+  }
+
+  private async setResearchModel(agentId: string, model: string): Promise<void> {
+    const runner = this.managed.get(agentId);
+    if (!runner?.setModel) throw new UserError('This agent cannot change model during a conversation.');
+    await runner.setModel(model).catch((error: Error) => { throw new UserError(`Could not switch to ${model}: ${error.message}`); });
+    this.store.audit('set_model', agentId, { model });
+  }
+
+  /** The operator's Obsidian vaults and the search index over them and the research projects. */
+  readonly vaults: Vaults;
+  /** Research projects: sources, notes and a conversation with a coding agent limited to them. */
+  readonly research: ResearchService;
+  private readonly researchRoot: string;
+
+  /** Code review: per-turn snapshots, the review workspace, feedback, approval, revert and the commit gate. */
+  readonly review: ReviewService;
+  /** Obsidian vault and Notion: review exports, live context docs, task sync and vault tools for agents. */
+  readonly knowledge: KnowledgeService;
+  private readonly reviewWiring: ReviewWiring;
+
+  /** A turn held for review was approved or released: it ends now, so teams see the agent idle and queued messages go out. */
+  resumeAfterReview(agentId: string): void {
+    const agent = this.registry.get(agentId);
+    if (agent) isolated('team onAgent', () => this.teams.onAgent(agent));
+    void this.deliverQueued(agentId);
+  }
+
+  /** /hook/gate: a hook-connected Claude session is about to commit or push. */
+  async reviewGateForHook(input: Record<string, unknown>): Promise<InterceptionDecision> {
+    const sessionId = String(input.session_id ?? '');
+    // Only a well-formed session id can name an agent (and its event feed).
+    if (!SAFE_SESSION_ID.test(sessionId)) return { behavior: 'allow' };
+    const agentId = this.cli.parkedIdForSession(sessionId) ?? `claude:${sessionId}`;
+    return hookGateDecision(this, this.review, agentId, input);
   }
 
   async refreshDiscovery(): Promise<void> { this.providers.refresh(); await this.processes.scan(); }
 
   async start(): Promise<void> {
+    // Hook scripts are copied at install time; keep them current so new hook behaviour (review mode) applies.
+    try { refreshHookFiles(installerPaths); } catch (error) { console.error('[tower] refreshing hook scripts failed:', error); }
     await this.processes.start();
     this.claude.start();
     this.codex.start();
@@ -341,6 +437,12 @@ export class Tower {
       setInterval(() => { this.hooksOn = hooksInstalled(claudePaths.settings); }, HOOKS_REFRESH_MS),
       setInterval(() => this.store.pruneOlderThan(Date.now() - timings.eventRetentionMs), PRUNE_EVERY_MS),
       setInterval(() => this.contention.refresh(), CONTENTION_REFRESH_MS),
+      // A detected session (Claude Code or Codex terminal) that closes just disappears; its reviewers must end too.
+      setInterval(() => {
+        if (this.shuttingDown) return;
+        this.reviewWiring.review.endOrphanedReviewers()
+          .catch((error: unknown) => console.error('[tower] orphaned reviewer sweep failed:', error));
+      }, ORPHANED_REVIEWER_SWEEP_MS),
     ];
     this.ops.start();
     this.factory.start();
@@ -368,6 +470,8 @@ export class Tower {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
+    this.reviewWiring.stop();
+    this.vaults.close();
     this.eventTriggers?.shutdown();
     this.chatBridges?.shutdown();
     this.library.agentPlatform.shutdown();
@@ -391,11 +495,16 @@ export class Tower {
     this.store.close();
   }
 
+  /** Whether the Claude hooks are installed; cheap, unlike `state()`. */
+  hooksState(): { installed: boolean } {
+    return { installed: this.hooksOn };
+  }
+
   state() {
     return {
       agents: this.registry.list(),
       pending: this.interceptions.list(),
-      hooks: { installed: this.hooksOn },
+      hooks: this.hooksState(),
       teams: this.teams.list(),
       contention: this.contention.list(),
     };
@@ -469,6 +578,7 @@ export class Tower {
   private async deliverQueued(agentId: string): Promise<string | undefined> {
     const runner = this.managed.get(agentId);
     if (this.shuttingDown || this.delivering.has(agentId) || !runner || runner.snapshot().status !== 'idle') return;
+    if (this.reviewWiring?.holds.isHeld(agentId)) return;
     const message = this.messageQueue.next(agentId);
     if (!message) return;
     this.delivering.add(agentId);
@@ -566,6 +676,8 @@ export class Tower {
       const raw = { vendor: record.agent.vendor, cwd: record.agent.cwd, prompt: 'Continue the saved conversation',
         ...record.launch, name: record.agent.name, model: record.agent.model, resumeSessionId: record.agent.sessionId, fork: false };
       let launch: ManagedLaunch = { ...validateLaunch(raw), agentId, prompt: '', writeRoot: record.launch?.writeRoot };
+      // The workflow architect works only through this bridge; its policy still holds every call for review.
+      if (launch.toolPolicy === 'review-tools') launch = this.library.automation.attachBridge(launch);
       if (record.loadout) launch = applyLoadout(launch, parseLoadout(record.loadout), this.library.providers).launch;
       this.store.audit('session_resume', agentId, { sessionId: record.agent.sessionId });
       const runner = this.managed.launch(launch);
@@ -622,7 +734,7 @@ export class Tower {
     const runner = this.managed.get(agentId);
     if (runner) {
       if (runner.snapshot().status === 'stopped') throw new UserError('This agent has stopped. Resume it from Session history.');
-      const queued = runner.snapshot().status !== 'idle' || this.delivering.has(agentId);
+      const queued = runner.snapshot().status !== 'idle' || this.delivering.has(agentId) || this.reviewWiring.holds.isHeld(agentId);
       try { this.messageQueue.enqueue(agentId, text); } catch (error) { throw new UserError((error as Error).message); }
       if (!queued) {
         const failure = await this.deliverQueued(agentId);
@@ -669,6 +781,53 @@ export class Tower {
     void this.claude.scan();
   }
 
+  /**
+   * Review mode on or off for an agent: while on, every change it tries to make waits for the operator's approval on
+   * the canvas. Turning it off lets anything still waiting go ahead, as the operator no longer wants to review it.
+   */
+  setReviewMode(agentId: string, on: boolean): void {
+    const agent = this.registry.get(agentId);
+    if (on && agent && agent.vendor !== 'claude') throw new UserError('Review mode works for Claude Code agents; Codex and other CLIs cannot be paused before a change.');
+    if (agent) this.setIntercept(agentId, on);
+    this.applyReviewMode(agentId, on);
+    if (!on) for (const pending of this.interceptions.forAgent(agentId)) this.interceptions.decide(pending.id, { behavior: 'allow' });
+    this.registry.pushEvent({ agentId, ts: Date.now(), kind: 'system', summary: on ? 'Review mode on: changes wait for your approval.' : 'Review mode off: the agent works on its own.' });
+  }
+
+  /**
+   * Review mode for a Claude console started with a known session id, before Claude Code has registered the session:
+   * the Intercept flag is in place before the first tool call.
+   */
+  reviewNewSession(sessionId: string): string {
+    if (!this.hooksOn) throw new UserError('Review mode needs the Waystation hooks: install them from the station first (Set up hooks).');
+    this.flags.setIntercepting(sessionId, true);
+    const agentId = `claude:${sessionId}`;
+    this.applyReviewMode(agentId, true);
+    return agentId;
+  }
+
+  /** Opens a console; `review: true` starts a Claude console in review mode, gated before its first tool call. */
+  async openConsole(raw: unknown): Promise<ConsoleInfo> {
+    const body = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+    if (body.review !== true) return this.consoles.create(raw);
+    if (body.kind !== 'claude') throw new UserError('Review mode works for Claude Code consoles. Codex and shells cannot be paused before a change.');
+    const sessionId = randomUUID();
+    const agentId = this.reviewNewSession(sessionId);
+    try {
+      return await this.consoles.create(raw, { newSessionId: sessionId });
+    } catch (error) {
+      this.flags.setIntercepting(sessionId, false);
+      this.applyReviewMode(agentId, false);
+      throw error;
+    }
+  }
+
+  private applyReviewMode(agentId: string, on: boolean): void {
+    this.reviewModes.set(agentId, on);
+    this.registry.setOverride(agentId, { reviewMode: on ? true : undefined });
+    this.store.audit(on ? 'review_mode_on' : 'review_mode_off', agentId, {});
+  }
+
   async interrupt(agentId: string): Promise<void> {
     this.holdMessages(agentId, 'The task was interrupted. Review this message before continuing.');
     const runner = this.managed.get(agentId);
@@ -690,7 +849,7 @@ export class Tower {
   }
 
   /** Launches a managed agent. `raw.loadout` (skills, docs, MCP servers, plugins, notify channels) is optional. */
-  launch(raw: unknown, trusted?: Pick<ManagedLaunch, 'agentId' | 'mcpServers' | 'env'>): Agent {
+  launch(raw: unknown, trusted?: Pick<ManagedLaunch, 'agentId' | 'mcpServers' | 'env' | 'writeRoot' | 'research'>): Agent {
     if (process.env.WAYSTATION_HOSTED === '1') throw new UserError('Native coding sessions are disabled for hosted organization workers. Use an API agent.');
     let launch: ManagedLaunch;
     let notes: readonly string[] = [];
@@ -699,6 +858,7 @@ export class Tower {
     try {
       launch = validateLaunch(raw);
       if (trusted) launch = { ...launch, ...trusted };
+      if (launch.toolPolicy !== 'research' && isInside(this.researchRoot, launch.cwd)) throw new Error('Agents in a research project start from the Research tab, which limits what they can do.');
       loadout = parseLoadout(rawLoadout);
       if (!isEmptyLoadout(loadout)) {
         // Providers key per-agent state (notify tokens, generated plugin folders) on the agent id.
@@ -728,6 +888,7 @@ export class Tower {
     const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
     if (!prompt) throw new UserError('Describe the new task to delegate.');
     const agent = this.requireAgent(agentId);
+    this.refuseRestricted(agentId, 'delegating');
     if (!agent.cwd) throw new UserError('This agent has no known project folder to delegate from.');
     const canResume = agent.vendor === 'claude' && agent.sessionId !== undefined;
     const context = canResume ? '' : this.handoffContext(agentId);
@@ -809,12 +970,22 @@ export class Tower {
 
   /** Continue a managed agent's own session in the real Claude Code / Codex CLI. Team members rejoin when it closes. */
   openCli(agentId: string) {
-    if (this.managed.launchOf(agentId)?.toolPolicy) throw new UserError('This agent uses enforced tool restrictions. Continue in Waystation; a terminal handoff cannot preserve those restrictions.');
+    this.refuseRestricted(agentId, 'a terminal handoff');
     return this.cli.open(agentId);
   }
 
   /** Like openCli, but the CLI runs in a console on the board instead of an external terminal tab. */
-  openCliInConsole(agentId: string) { return this.cli.open(agentId, 'console'); }
+  openCliInConsole(agentId: string) {
+    this.refuseRestricted(agentId, 'a terminal handoff');
+    return this.cli.open(agentId, 'console');
+  }
+
+  /** Its conversation may hold instructions from whatever it read, so it must not continue with more access. */
+  private refuseRestricted(agentId: string, what: string): void {
+    const policy = this.managed.launchOf(agentId)?.toolPolicy ?? this.history.get(agentId)?.launch?.toolPolicy;
+    const cwd = this.sessionAgent(agentId)?.cwd;
+    if (policy || (cwd && isInside(this.researchRoot, cwd))) throw new UserError(`This agent uses enforced tool restrictions. Continue in Waystation; ${what} cannot preserve those restrictions.`);
+  }
 
   cliStarted(ticketId: string, raw: unknown): void { this.cli.started(ticketId, raw); }
 
@@ -842,11 +1013,13 @@ export class Tower {
   }
 
   /** Long-poll from the hook while a session is intercepted. */
-  requestHookDecision(input: Record<string, unknown>): { id: string; decision: Promise<InterceptionDecision> } {
+  requestHookDecision(input: Record<string, unknown>): { id: string; decision: Promise<InterceptionDecision | PassDecision> } {
     const sessionId = String(input.session_id ?? '');
     const toolName = String(input.tool_name ?? 'tool');
     const toolInput = (input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {}) as Record<string, unknown>;
     const agentId = this.cli.parkedIdForSession(sessionId) ?? `claude:${sessionId}`;
+    // Review mode only waits for changes: a read passes, and Claude Code's own permission rules still apply to it.
+    if (this.reviewModes.passes(agentId, toolName)) return { id: '', decision: Promise.resolve(PASS_DECISION) };
     this.registry.pushEvent({ agentId, ts: Date.now(), kind: 'tool_call', summary: `⏸ ${describeToolInput(toolName, toolInput)}` });
     // Daemon gives up slightly before the hook so the hook receives an explicit "ask".
     return this.interceptions.request(
@@ -884,6 +1057,7 @@ export class Tower {
   releaseAllIntercepts(): void {
     for (const sessionId of this.flags.interceptedSessions()) this.flags.setIntercepting(sessionId, false);
     for (const pending of this.interceptions.list()) this.interceptions.cancel(pending.id);
+    this.reviewModes.clear();
   }
 
   /** Show agents with a pending interception as 'waiting' until it is decided. */

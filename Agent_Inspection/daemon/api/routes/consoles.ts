@@ -29,16 +29,27 @@ export function consoleRoutes(tower: Tower): Route[] {
     }),
     r('POST', '/api/consoles', async ({ body }) => {
       try {
-        const console = await tower.consoles.create(body);
-        tower.store.audit('console_open', console.id, { kind: console.kind, cwd: console.cwd });
+        const console = await tower.openConsole(body);
+        tower.store.audit('console_open', console.id, { kind: console.kind, cwd: console.cwd, review: bodyOf(body).review === true });
         return { ok: true, console };
       } catch (error) {
+        if (error instanceof UserError) throw error;
         if (error instanceof ConsoleInputError) throw new UserError(error.message);
         throw new UserError(`Could not open the console: ${(error as Error).message}`);
       }
     }),
     // Consoles remembered from an earlier run: offered back, never launched without a click.
     r('GET', '/api/consoles/saved', () => ({ saved: tower.consoles.savedSpecs() })),
+    // How many consoles may run at once; a changed limit applies to the next launch.
+    r('GET', '/api/consoles/limit', () => tower.consoleLimit.view()),
+    r('POST', '/api/consoles/limit', ({ body }) => {
+      try {
+        return tower.consoleLimit.set(body);
+      } catch (error) {
+        if (error instanceof ConsoleInputError) throw new UserError(error.message);
+        throw error;
+      }
+    }),
     r('POST', '/api/consoles/saved/:id/restore', async ({ params }) => {
       try {
         const console = await tower.consoles.restore(params[0]);

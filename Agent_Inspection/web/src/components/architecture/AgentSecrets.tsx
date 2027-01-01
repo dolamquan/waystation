@@ -4,10 +4,44 @@ import { request } from '../../api.ts';
 import { Icon } from '../Icon.tsx';
 import { ResourceMark, StatusBadge, WorkspaceEmpty } from './ArchitectureUI.tsx';
 
+function useSavedSecrets(project: string): { secrets: AgentSecret[]; loaded: boolean; error: string } {
+  const [secrets, setSecrets] = useState<AgentSecret[]>([]); const [loaded, setLoaded] = useState(false); const [error, setError] = useState('');
+  useEffect(() => { let active = true; void request<{ secrets: AgentSecret[] }>('GET', `/api/agent-secrets?project=${encodeURIComponent(project)}`).then(r => { if (active) { setSecrets(r.secrets.filter(s => s.hasValue)); setLoaded(true); } }, e => { if (active) setError((e as Error).message); }); return () => { active = false; }; }, [project]);
+  return { secrets, loaded, error };
+}
+const scopeLabel = (s: AgentSecret) => s.scope === 'workspace' ? 'workspace' : 'project';
+
 export function SavedSecretPicker({ project, kind, value, onChange }: { project: string; kind: AgentSecret['kind']; value: string; onChange: (id: string) => void }) {
-  const [secrets, setSecrets] = useState<AgentSecret[]>([]); const [error, setError] = useState('');
-  useEffect(() => { let active = true; void request<{ secrets: AgentSecret[] }>('GET', `/api/agent-secrets?project=${encodeURIComponent(project)}`).then(r => { if (active) setSecrets(r.secrets); }, e => { if (active) setError(e.message); }); return () => { active = false; }; }, [project]);
-  return <label>Saved secret<select aria-label="Saved secret" className="text-input" value={value} onChange={e => onChange(e.target.value)}><option value="">Enter a value for this connection</option>{secrets.filter(s => s.kind === kind && s.hasValue).map(s => <option key={s.id} value={s.id}>{s.name} · {s.scope === 'workspace' ? 'workspace' : 'project'}</option>)}</select><small>{error || 'Save a value once in Secrets, then reuse it here. Agents receive capability access, never the secret value.'}</small></label>;
+  const { secrets, error } = useSavedSecrets(project);
+  return <label>Saved secret<select aria-label="Saved secret" className="text-input" value={value} onChange={e => onChange(e.target.value)}><option value="">Enter a value for this connection</option>{secrets.filter(s => s.kind === kind).map(s => <option key={s.id} value={s.id}>{s.name} · {scopeLabel(s)}</option>)}</select><small>{error || 'Save a value once in Secrets, then reuse it here. Agents receive capability access, never the secret value.'}</small></label>;
+}
+
+/** Which saved secret a tool sends as its Authorization header. An empty secretId means "paste a value instead". */
+export interface AuthSecretChoice { secretId: string; format: 'bearer' | 'raw' }
+export const NO_SAVED_SECRET: AuthSecretChoice = { secretId: '', format: 'bearer' };
+/** Request fields for a chosen saved secret, or nothing when the operator pastes a value. */
+export const savedSecretFields = (c: AuthSecretChoice): Record<string, string> => c.secretId ? { secretId: c.secretId, secretFormat: c.format } : {};
+
+type AuthPickerProps = { project: string; value: AuthSecretChoice; onChange: (c: AuthSecretChoice) => void; kinds?: readonly AgentSecret['kind'][]; pasteLabel?: string; label?: string; autoSelect?: boolean };
+
+/**
+ * Picks a key saved in Secrets for a tool's Authorization header; API keys can be sent as `Bearer <key>` or raw.
+ * With autoSelect, selects the first saved key once on load, so the common case needs no clicks.
+ */
+export function AuthSecretPicker({ project, value, onChange, kinds = ['api-key', 'authorization'], pasteLabel = 'Paste a value instead…', label = 'Key from Secrets', autoSelect = true }: AuthPickerProps) {
+  const { secrets, loaded, error } = useSavedSecrets(project);
+  const usable = secrets.filter(s => kinds.includes(s.kind));
+  const chosen = usable.find(s => s.id === value.secretId);
+  const [defaulted, setDefaulted] = useState(false);
+  useEffect(() => { if (loaded && !defaulted) { setDefaulted(true); if (autoSelect && !value.secretId && usable[0]) onChange({ ...value, secretId: usable[0].id }); } }, [loaded, defaulted, autoSelect, usable, value, onChange]);
+  return <>
+    <label className="add-tool-field">{label}<select aria-label={label} className="text-input" value={value.secretId} onChange={e => onChange({ ...value, secretId: e.target.value })}>
+      {usable.map(s => <option key={s.id} value={s.id}>{s.name} · {s.kind === 'api-key' ? 'API key' : s.kind === 'password' ? 'password' : 'auth header'} · {scopeLabel(s)}</option>)}
+      <option value="">{pasteLabel}</option></select>
+      <small>{error || (usable.length ? 'Linked, not copied: replacing the value in Secrets updates every tool that uses it.' : 'Nothing saved yet. Add keys once under Agents → Secrets to reuse them across tools.')}</small></label>
+    {chosen?.kind === 'api-key' && <label className="add-tool-field">Send as<select aria-label="Send key as" className="text-input" value={value.format} onChange={e => onChange({ ...value, format: e.target.value as AuthSecretChoice['format'] })}>
+      <option value="bearer">Authorization: Bearer &lt;key&gt;</option><option value="raw">Authorization: &lt;key&gt;</option></select></label>}
+  </>;
 }
 
 export function AgentSecretsView({ project }: { project: string }) {
@@ -22,13 +56,13 @@ export function AgentSecretsView({ project }: { project: string }) {
     {error && <p className="arch-error" role="alert">{error}</p>}{success && <p className="platform-success" role="status"><Icon name="check" size={16} />{success}</p>}
     <div className="platform-split-layout">
       <div className="platform-inventory">
-        <div className="platform-inventory-heading"><h2>Saved credentials <span className="platform-count">{secrets.length}</span></h2><Icon name="shield" size={17} /></div>
+        <div className="platform-inventory-heading"><h2>Saved credentials <span className="platform-count">{secrets.length}</span></h2><Icon name="key" size={17} /></div>
         <label className="platform-search">Find a secret<div className="platform-search-field"><Icon name="search" size={16} /><input className="text-input" value={query} onChange={e => setQuery(e.target.value)} placeholder="Name, type, or project" /></div></label>
         <ul className="platform-resource-list">{visible.map(s => <li key={s.id}>
-          <div className="platform-resource-identity"><ResourceMark icon="shield" /><div><strong>{s.name}</strong><p>{s.kind} · {s.scope === 'workspace' ? 'All projects' : s.project}</p><div className="platform-resource-meta"><StatusBadge tone={s.hasValue ? 'success' : 'warning'}>{s.hasValue ? 'Value saved' : 'Revoked or missing'}</StatusBadge><small>{s.usages.length ? `${s.usages.length} linked connections` : s.legacy ? 'Existing connection credential' : 'Ready to assign to a connection'}</small></div></div></div>
+          <div className="platform-resource-identity"><ResourceMark icon="key" /><div><strong>{s.name}</strong><p>{s.kind} · {s.scope === 'workspace' ? 'All projects' : s.project}</p><div className="platform-resource-meta"><StatusBadge tone={s.hasValue ? 'success' : 'warning'}>{s.hasValue ? 'Value saved' : 'Revoked or missing'}</StatusBadge><small>{s.usages.length ? `${s.usages.length} linked connections` : s.legacy ? 'Existing connection credential' : 'Ready to assign to a connection'}</small></div></div></div>
           <div className="platform-resource-actions"><button className="btn btn-small" disabled={busy} onClick={() => { setEditing(s); setValue(''); setSuccess(''); }}>Replace value</button><button className="btn btn-small platform-danger" disabled={busy || !s.hasValue} onClick={() => { void revoke(s); }}>Revoke secret</button></div>
         </li>)}</ul>
-        {!visible.length && <WorkspaceEmpty icon="shield" title={query ? 'No matching secrets' : 'Your credentials, in one place'}>{query ? 'Try a different name, type, or project.' : 'Save a credential here, then select it when connecting a model or service. Agents only use the capabilities you assign.'}</WorkspaceEmpty>}
+        {!visible.length && <WorkspaceEmpty icon="key" title={query ? 'No matching secrets' : 'Your credentials, in one place'}>{query ? 'Try a different name, type, or project.' : 'Save a credential here, then select it when connecting a model or service. Agents only use the capabilities you assign.'}</WorkspaceEmpty>}
       </div>
       <form className="platform-form platform-secret-form" onSubmit={e => { e.preventDefault(); void save(); }}>
         <h2>{editing ? `Replace value: ${editing.name}` : 'Save a secret'}</h2>

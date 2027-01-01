@@ -13,6 +13,7 @@ export function providerRoutes(tower: Tower): Route[] {
       try { tower.providers.remove(params[0]); return tower.providers.report(); }
       catch (error) { throw new UserError((error as Error).message); }
     }),
+    r('GET', '/api/providers/claude/models', () => tower.claudeModels.read()),
     r('GET', '/api/providers/copilot', ({ req }) => tower.copilotAccount.read(new URL(req.url ?? '/', 'http://localhost').searchParams.has('refresh'))),
     r('POST', '/api/providers/copilot/auth/begin', () => tower.copilotAccount.beginLogin()),
     r('POST', '/api/providers/copilot/auth/advance', async ({ body }) => {

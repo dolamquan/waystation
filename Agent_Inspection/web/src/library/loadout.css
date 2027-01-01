@@ -4,7 +4,7 @@
 .loadout-section { margin: 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .loadout-section:disabled { opacity: .62; }
 .loadout-section legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 6px; }
-.loadout-count { min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--on-deep); font-size: 10px; line-height: 18px; text-align: center; }
+.loadout-count { min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 10px; line-height: 18px; text-align: center; }
 .loadout-caption { margin: 0; font-size: 11px; color: var(--muted); }
 .loadout-note { margin: 0; font-size: 11px; color: var(--muted); font-style: italic; }
 .loadout-search { width: 100%; }

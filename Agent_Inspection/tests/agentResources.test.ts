@@ -103,6 +103,9 @@ describe('configured agent resources', () => {
       const file = join(s.project, 'results/run-1.json'); expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ answer: 42 });
       await expect(s.resources.deliver(s.context, output, '{"answer":99}')).rejects.toThrow(/never overwritten/);
       expect(JSON.parse(readFileSync(file, 'utf8')).answer).toBe(42);
+      const dated = { ...output, config: { ...output.config!, path: 'briefs/{date}-{runId}.json' } } as ArchitectureNode;
+      const result = await s.resources.deliver(s.context, dated, '{"answer":7}') as { path: string };
+      expect(result.path.replaceAll('\\', '/')).toMatch(/^briefs\/\d{4}-\d{2}-\d{2}-run-1\.json$/);
       for (const path of ['../outside.txt', 'C:/outside.txt', '.git/config', '/tmp/out']) expect(() => validateResource('output', { ...output.config, path })).toThrow();
       expect(() => validateResource('memory', { ...defaultResource('memory'), backend: 'postgres', host: 'localhost', port: 5432, database: 'x', user: 'x', table: 'x; DROP TABLE users' })).toThrow(/Table names/);
     } finally { s.store.close(); }

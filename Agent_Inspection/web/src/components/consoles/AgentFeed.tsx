@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api, type Agent, type AgentEvent } from '../../api.ts';
 import { mergeFeedEvents, toFeedLines } from './agentFeedLines.ts';
 import { commandQuery, matchCommands, parseComposer } from '../../composer/commands.ts';
 import { completeCommand, resultLines, tileCommands } from './tileCommands.ts';
 import './agentFeed.css';
+import { Icon } from '../Icon.tsx';
 
 type Phase = 'loading' | 'ready' | 'error';
 
@@ -33,9 +34,10 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
  * has a tile, and fetching thousands of events for each at once is wasteful. Without IntersectionObserver the
  * feed is simply shown.
  */
-export function AgentFeed(props: {
+export const AgentFeed = memo(function AgentFeed(props: {
   readonly agent: Agent;
-  readonly lastEvent: AgentEvent | undefined;
+  /** This agent's events streamed since the last render. */
+  readonly events: readonly AgentEvent[];
   readonly notify: (text: string, kind?: 'ok' | 'error') => void;
 }) {
   const holder = useRef<HTMLDivElement>(null);
@@ -51,18 +53,18 @@ export function AgentFeed(props: {
   }, [visible]);
   if (!visible) return <div ref={holder} className="agent-feed"><p className="agent-feed-note">Activity loads when this tile is in view.</p></div>;
   return <AgentFeedLive {...props} />;
-}
+});
 
 /**
  * Terminal-style live view of an agent that has no pseudo-terminal of its own: a session Waystation runs through
  * an SDK ("New agent"), or one it only observes. The board puts it where a console's TerminalPane would go.
- * Cost is kept low: one fetch on mount, then events arrive through `lastEvent`; one refetch when a turn ends
+ * Cost is kept low: one fetch on mount, then events arrive through `events`; one refetch when a turn ends
  * (busy -> idle) heals anything missed.
  */
-function AgentFeedLive({ agent, lastEvent, notify }: {
+function AgentFeedLive({ agent, events: incoming, notify }: {
   readonly agent: Agent;
-  /** The newest event the tower streamed, for any agent; the feed keeps only its own agent's. */
-  readonly lastEvent: AgentEvent | undefined;
+  /** This agent's events streamed since the last render. */
+  readonly events: readonly AgentEvent[];
   readonly notify: (text: string, kind?: 'ok' | 'error') => void;
 }) {
   const [events, setEvents] = useState<readonly AgentEvent[]>(() => feedCache.get(agent.id) ?? []);
@@ -107,8 +109,8 @@ function AgentFeedLive({ agent, lastEvent, notify }: {
   }, [load]);
 
   useEffect(() => {
-    if (lastEvent && lastEvent.agentId === agentId) setEvents(current => mergeFeedEvents(current, [lastEvent], agentId));
-  }, [lastEvent, agentId]);
+    if (incoming.length > 0) setEvents(current => mergeFeedEvents(current, incoming, agentId));
+  }, [incoming, agentId]);
 
   useEffect(() => {
     const wasBusy = previousStatus.current === 'busy';
@@ -230,7 +232,7 @@ function AgentFeedLive({ agent, lastEvent, notify }: {
         {lines.map(line => <p key={line.id} className={`agent-feed-line agent-feed-${line.tone}`}>{line.text}</p>)}
         {notes.map(note => <p key={`note-${note.id}`} className="agent-feed-line agent-feed-command">{note.text}</p>)}
       </div>
-      {!following && <button type="button" className="agent-feed-jump" onClick={jumpToLatest}>Jump to latest ↓</button>}
+      {!following && <button type="button" className="agent-feed-jump" onClick={jumpToLatest}>Jump to latest<Icon name="down" size={13} /></button>}
       <div className="agent-feed-status-line">
         <span>{agent.status}</span>
         {agent.model && <span>{agent.model}</span>}

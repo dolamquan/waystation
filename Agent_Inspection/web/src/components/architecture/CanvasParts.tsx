@@ -5,10 +5,10 @@ import { NODE_HEIGHT, NODE_WIDTH, type WorkflowIssue } from './workflowInsights.
 import { DraftNotice, useInspectorDraft } from './InspectorDraft.tsx';
 
 export const KINDS: Record<ArchitectureKind, { name: string; icon: Parameters<typeof Icon>[0]['name']; hint: string }> = {
-  input: { name: 'Input', icon: 'arrow', hint: 'A request or event' }, agent: { name: 'Agent', icon: 'sparkle', hint: 'A role and instructions' },
-  router: { name: 'Router', icon: 'git', hint: 'Conditions and branches' }, tool: { name: 'Tool', icon: 'terminal', hint: 'An external capability' },
-  memory: { name: 'Memory', icon: 'book', hint: 'Shared context or state' }, approval: { name: 'Approval', icon: 'shield', hint: 'A human decision' },
-  output: { name: 'Output', icon: 'check', hint: 'The workflow result' },
+  input: { name: 'Input', icon: 'input', hint: 'A request or event' }, agent: { name: 'Agent', icon: 'agent', hint: 'A role and instructions' },
+  router: { name: 'Router', icon: 'git', hint: 'Conditions and branches' }, tool: { name: 'Tool', icon: 'tool', hint: 'An external capability' },
+  memory: { name: 'Memory', icon: 'database', hint: 'Shared context or state' }, approval: { name: 'Approval', icon: 'approval', hint: 'A human decision' },
+  output: { name: 'Output', icon: 'output', hint: 'The workflow result' },
 };
 const LABEL_SUGGESTIONS = ['Approved', 'Needs revision', 'Context', 'Escalate'];
 const LABEL_MAX = 28;
@@ -19,15 +19,29 @@ export const nodeSubtitle = (node: ArchitectureNode): string => node.kind !== 'a
   : node.model || (node.runtime?.kind === 'api' ? 'LLM API brain' : node.provider) || (node.description ? node.description : 'Add instructions');
 export const nodeReady = (node: ArchitectureNode): boolean => node.kind === 'agent' ? !!node.runtime && !!node.description.trim() : !!node.config;
 
+/** How far a backward link swings out past a port, in canvas units. */
+const LOOP = 44;
+
 type EdgePathProps = { readonly edge: ArchitectureEdge; readonly nodes: readonly ArchitectureNode[]; readonly selected: boolean; readonly lit: boolean; readonly onSelect: () => void };
 
 /** One connection: a wide hit area, the line, an animated flow overlay, an arrowhead and an optional label pill. */
+/** Height a link's middle passes at: halfway between the ports, or below both cards when it runs back along one row. */
+function edgeMidY(x1: number, y1: number, x2: number, y2: number): number {
+  return x2 >= x1 || Math.abs(y2 - y1) > NODE_HEIGHT ? (y1 + y2) / 2 : Math.max(y1, y2) + NODE_HEIGHT;
+}
+
+/** Forward links curve between ports; a link back to an earlier step loops through the gap between their rows, clear of both cards. */
+function edgeCurve(x1: number, y1: number, x2: number, y2: number): string {
+  if (x2 >= x1) { const bend = Math.max(60, (x2 - x1) / 2); return `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`; }
+  const lane = edgeMidY(x1, y1, x2, y2);
+  return `M${x1},${y1} C${x1 + LOOP},${y1} ${x1 + LOOP},${lane} ${x1},${lane} L${x2},${lane} C${x2 - LOOP},${lane} ${x2 - LOOP},${y2} ${x2},${y2}`;
+}
+
 export function EdgePath({ edge, nodes, selected, lit, onSelect }: EdgePathProps) {
   const a = nodes.find(n => n.id === edge.source); const b = nodes.find(n => n.id === edge.target);
   if (!a || !b) return null;
   const x1 = a.x + NODE_WIDTH; const y1 = a.y + NODE_HEIGHT / 2; const x2 = b.x - 2; const y2 = b.y + NODE_HEIGHT / 2;
-  const bend = Math.max(60, Math.abs(x2 - x1) / 2);
-  const path = `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`;
+  const path = edgeCurve(x1, y1, x2, y2);
   // Fit the pill into the gap between the two steps; very tight gaps show the label on hover/selection only (via aria + inspector).
   const gap = Math.abs(x2 - x1) - 12;
   const maxChars = Math.min(LABEL_MAX, Math.floor((gap - 20) / CHAR_WIDTH));
@@ -39,7 +53,7 @@ export function EdgePath({ edge, nodes, selected, lit, onSelect }: EdgePathProps
     <path className="arch-edge-line" d={path} />
     <path className="arch-edge-flow" d={path} />
     <path className="arch-edge-head" d={`M${x2 - 9},${y2 - 5} L${x2},${y2} L${x2 - 9},${y2 + 5} Z`} />
-    {text && <g className="arch-edge-label" transform={`translate(${(x1 + x2) / 2},${(y1 + y2) / 2})`}><rect x={-labelWidth / 2} y={-11} width={labelWidth} height={22} rx={11} /><text y={4} textAnchor="middle">{text}</text></g>}
+    {text && <g className="arch-edge-label" transform={`translate(${(x1 + x2) / 2},${edgeMidY(x1, y1, x2, y2)})`}><rect x={-labelWidth / 2} y={-11} width={labelWidth} height={22} rx={11} /><text y={4} textAnchor="middle">{text}</text></g>}
   </g>;
 }
 

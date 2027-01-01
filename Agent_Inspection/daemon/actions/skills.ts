@@ -34,12 +34,24 @@ function unquote(value: string): string {
   return value;
 }
 
+/** YAML block scalar header: `>`, `|`, with an optional chomping or indent mark. */
+const BLOCK_SCALAR = /^[>|][+-]?\d?[+-]?$/;
+
+/** The indented lines under a block scalar, folded to one line: descriptions are shown and stored as a single line. */
+function foldBlock(following: string): string {
+  const lines = following.split(/\r?\n/).slice(1);
+  const end = lines.findIndex((line) => line.trim() !== '' && !/^\s/.test(line));
+  return (end === -1 ? lines : lines.slice(0, end)).map((line) => line.trim()).filter(Boolean).join(' ');
+}
+
 export function parseSkillFrontmatter(text: string): { name?: string; description?: string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   if (!match) return {};
   const field = (key: string) => {
-    const line = new RegExp(`^${key}:\\s*(.*)$`, 'm').exec(match[1]);
-    return line ? unquote(line[1].trim()) : undefined;
+    const line = new RegExp(`^${key}:[ \\t]*(.*)$`, 'm').exec(match[1]);
+    if (!line) return undefined;
+    const value = line[1].trim();
+    return BLOCK_SCALAR.test(value) ? foldBlock(match[1].slice(line.index + line[0].length)) : unquote(value);
   };
   return { name: field('name'), description: field('description') };
 }

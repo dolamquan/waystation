@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import { APP_STYLES } from './verify-fixtures.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const html = resolve(root, 'web/.station-update-verification.html');
@@ -14,9 +15,7 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { StationScene } from './src/components/StationScene.tsx';
 import { layoutDecks } from './src/stationLayout.ts';
-import './src/styles.css'; import './src/world.css'; import './src/reading.css';
-import './src/teams.css'; import './src/ops.css'; import './src/library.css';
-import './src/workbench.css'; import './src/workspace.css'; import './src/team-session.css'; import './src/usage.css';
+${APP_STYLES}
 const agent = (id, activity, status = 'busy') => ({ id, name: id, currentActivity: activity, status, project: 'Waystation', vendor: 'codex', tier: 'A', source: 'managed', hooked: false, intercepting: false, canInstruct: true });
 const initial = [agent('Builder', 'Editing AgentDrawer.tsx'), agent('Reviewer', 'Reading notes.md'), agent('Researcher', 'Searching files for notification settings and launch configuration'), agent('Idle agent', 'Editing old-file.ts', 'idle'), agent('Needs approval', 'Running npm test'), agent('Team lead', 'Planning the next changes'), agent('Team worker', 'Running npm test')];
 const helper = { ...agent('Helper', 'Reading stationLayout.ts'), parentId: 'Builder' };

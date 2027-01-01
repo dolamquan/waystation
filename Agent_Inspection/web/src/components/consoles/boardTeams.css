@@ -1,11 +1,13 @@
 /* Waystation-run teams on the console board: a sheet over the right of the board, and frames on the canvas.
    Both live inside .surface-dark, so the plain theme tokens are the dark set here. */
 .console-body { position: relative; }
+/* A dialog opened from the sheet lifts it above the drawer and menus for as long as it is open. */
+.board-teams:has(.modal-backdrop) { z-index: 50; }
 
 .board-teams {
-  position: absolute; top: 0; right: 0; bottom: 0; z-index: 20000;
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 15;
   width: min(1120px, 100%); display: flex; flex-direction: column; min-height: 0;
-  border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg-2); color: var(--text);
+  border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel-solid); color: var(--text);
   box-shadow: -24px 0 60px -20px rgb(0 0 0 / 0.8);
   animation: board-teams-in 0.22s var(--ease-out);
 }

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { paths } from '../config.ts';
-import { SAFE_ID, inboxDir, interceptFlagPath } from './hookLogic.mjs';
+import { SAFE_ID, inboxDir, interceptFlagPath, reviewGateFlagPath } from './hookLogic.mjs';
 
 function assertSafe(sessionId: string): void {
   if (!SAFE_ID.test(sessionId)) throw new Error(`invalid session id: ${sessionId}`);
@@ -19,6 +19,18 @@ export class SessionFlags {
   setIntercepting(sessionId: string, on: boolean): void {
     assertSafe(sessionId);
     const flag = interceptFlagPath(this.towerHome, sessionId);
+    if (on) {
+      mkdirSync(dirname(flag), { recursive: true });
+      writeFileSync(flag, String(Date.now()));
+    } else {
+      rmSync(flag, { force: true });
+    }
+  }
+
+  /** "Require review before commit": the hook asks the daemon before git commit/push in this session. */
+  setReviewGate(sessionId: string, on: boolean): void {
+    assertSafe(sessionId);
+    const flag = reviewGateFlagPath(this.towerHome, sessionId);
     if (on) {
       mkdirSync(dirname(flag), { recursive: true });
       writeFileSync(flag, String(Date.now()));

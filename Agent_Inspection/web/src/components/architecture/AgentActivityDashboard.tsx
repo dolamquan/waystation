@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { request } from '../../api.ts';
 import { Icon } from '../Icon.tsx';
 import { METRICS_RANGES, METRICS_SOURCES, type MetricsRange, type RunMetrics, type RunTotals } from '../../../../shared/agentRunMetrics.ts';
-import { ChartCard, Legend, RankedBars, Sparkline, TimeColumns, TimeLines, TimeTable, bucketRange, type ChartSeries, type RankedRow } from './ActivityCharts.tsx';
+import { ChartCard, Legend, RankedBars, TimeColumns, TimeLines, TimeTable, bucketRange, type ChartSeries, type RankedRow } from './ActivityCharts.tsx';
 import './activity-dashboard.css';
 
 /** What a chart element hands to the run list when it drills in. */
@@ -42,26 +42,25 @@ function delta(current: number | null, previous: number | null, kind: 'rate' | '
   return { text, tone };
 }
 
-function StatTile({ label, value, detail, change, period, trend }: { label: string; value: string; detail?: string; change: Delta; period: string; trend?: number[] }) {
+function StatTile({ label, value, detail, change, period }: { label: string; value: string; detail?: string; change: Delta; period: string }) {
   const arrow = change.text.startsWith('+') ? '↑' : change.text.startsWith('−') ? '↓' : '';
   return <div className="viz-tile">
     <span className="viz-tile-label">{label}</span>
     <strong className="viz-tile-value">{value}</strong>
     <span className={`viz-delta tone-${change.tone}`}>{arrow && <span aria-hidden="true">{arrow} </span>}{change.text}{arrow && <span className="viz-delta-period"> vs previous {period}</span>}</span>
     {detail && <small>{detail}</small>}
-    {trend && <Sparkline values={trend} />}
   </div>;
 }
 
 function Kpis({ m, period }: { m: RunMetrics; period: string }) {
-  const t: RunTotals = m.totals; const p = m.previous; const ts = m.timeseries;
+  const t: RunTotals = m.totals; const p = m.previous;
   const finished = t.succeeded + t.failed + t.cancelled + t.interrupted;
   return <div className="viz-kpis" role="group" aria-label="Key metrics">
-    <StatTile label="Runs" value={fmtCount(t.runs)} detail={t.active ? `${t.active} active now` : undefined} change={delta(t.runs, p.runs, 'count', 'neither')} period={period} trend={ts.map(b => b.succeeded + b.failed + b.cancelled + b.other)} />
+    <StatTile label="Runs" value={fmtCount(t.runs)} detail={t.active ? `${t.active} active now` : undefined} change={delta(t.runs, p.runs, 'count', 'neither')} period={period} />
     <StatTile label="Success rate" value={fmtPct(t.successRate)} detail={finished ? `${fmtCount(t.succeeded)} of ${fmtCount(finished)} finished` : 'No finished runs'} change={delta(t.successRate, p.successRate, 'rate', 'up')} period={period} />
     <StatTile label="p95 latency" value={fmtMs(t.p95Ms)} detail={t.p50Ms !== null ? `p50 ${fmtMs(t.p50Ms)} · p99 ${fmtMs(t.p99Ms)}` : undefined} change={delta(t.p95Ms, p.p95Ms, 'count', 'down')} period={period} />
-    <StatTile label="Estimated cost" value={fmtUsd(t.estimatedCostUsd)} detail={t.unpricedRuns ? `${t.unpricedRuns} unpriced ${t.unpricedRuns === 1 ? 'run' : 'runs'} excluded` : 'List prices'} change={delta(t.estimatedCostUsd, p.estimatedCostUsd, 'count', 'down')} period={period} trend={ts.map(b => b.estimatedCostUsd)} />
-    <StatTile label="Tokens" value={fmtCount(t.inputTokens + t.outputTokens)} detail={`${fmtCount(t.inputTokens)} in · ${fmtCount(t.outputTokens)} out`} change={delta(t.inputTokens + t.outputTokens, p.inputTokens + p.outputTokens, 'count', 'neither')} period={period} trend={ts.map(b => b.inputTokens + b.outputTokens)} />
+    <StatTile label="Estimated cost" value={fmtUsd(t.estimatedCostUsd)} detail={t.unpricedRuns ? `${t.unpricedRuns} unpriced ${t.unpricedRuns === 1 ? 'run' : 'runs'} excluded` : 'List prices'} change={delta(t.estimatedCostUsd, p.estimatedCostUsd, 'count', 'down')} period={period} />
+    <StatTile label="Tokens" value={fmtCount(t.inputTokens + t.outputTokens)} detail={`${fmtCount(t.inputTokens)} in · ${fmtCount(t.outputTokens)} out`} change={delta(t.inputTokens + t.outputTokens, p.inputTokens + p.outputTokens, 'count', 'neither')} period={period} />
     <StatTile label="Tool error rate" value={fmtPct(t.toolErrorRate)} detail={t.recordedToolCalls ? `${fmtCount(t.toolErrors)} of ${fmtCount(t.recordedToolCalls)} recorded calls` : 'No recorded tool calls'} change={delta(t.toolErrorRate, p.toolErrorRate, 'rate', 'down')} period={period} />
   </div>;
 }
@@ -132,20 +131,20 @@ function Charts({ m, drill, onOpenRun }: { m: RunMetrics; drill: Drill; onOpenRu
   return <>
     <div className="viz-grid">
       <ChartCard wide title="Runs over time" subtitle="Runs started per period, by outcome. Select a segment to list those runs." legend={<Legend items={[...STATUS_SERIES]} />} table={table(statusSeries, fmtCount, 'Runs per period by outcome')}>
-        <TimeColumns starts={starts} bucketMs={m.bucketMs} series={statusSeries} format={fmtCount} label="Runs over time by outcome" onSelect={pickBucket} />
+        <TimeColumns starts={starts} bucketMs={m.bucketMs} series={statusSeries} format={fmtCount} whole label="Runs over time by outcome" onSelect={pickBucket} />
       </ChartCard>
       <ChartCard title="Latency" subtitle="Wall time of finished runs, per period" legend={<Legend items={latency.map(s => ({ label: s.label, color: s.color, kind: 'line' }))} />} table={table(latency, v => fmtMs(v), 'Latency percentiles per period')}>
         <TimeLines starts={starts} bucketMs={m.bucketMs} series={latency} format={fmtAxisMs} label="p50 and p95 latency over time" />
       </ChartCard>
-      <ChartCard title="Estimated cost" subtitle="USD at list prices, input and output tokens" table={table(cost, fmtUsd, 'Estimated cost per period')}
+      <ChartCard title="Estimated cost" subtitle="USD at list prices, input and output tokens" table={table(cost, fmtUsd, 'Estimated cost per period')} empty={m.totals.estimatedCostUsd > 0 ? undefined : 'No priced runs in this range.'}
         note={unpriced ? `${unpriced} ${unpriced === 1 ? 'run uses a model' : 'runs use models'} without a price table and ${unpriced === 1 ? 'is' : 'are'} excluded. Cache pricing is not applied.` : 'Estimate from list prices; cache pricing is not applied.'}>
         <TimeColumns starts={starts} bucketMs={m.bucketMs} series={cost} format={fmtAxisUsd} label="Estimated cost over time" />
       </ChartCard>
       <ChartCard title="Tokens" subtitle="Input and output tokens per period" legend={<Legend items={tokens} />} table={table(tokens, fmtCount, 'Tokens per period')}>
-        <TimeColumns starts={starts} bucketMs={m.bucketMs} series={tokens} format={fmtCount} label="Input and output tokens over time" />
+        <TimeColumns starts={starts} bucketMs={m.bucketMs} series={tokens} format={fmtCount} whole label="Input and output tokens over time" />
       </ChartCard>
-      <ChartCard title="Tool calls & errors" subtitle="Calls counted per period; errors from recorded calls" legend={<Legend items={tools} />} table={table(tools, fmtCount, 'Tool calls and errors per period')}>
-        <TimeColumns starts={starts} bucketMs={m.bucketMs} series={tools} format={fmtCount} label="Tool calls and errors over time" />
+      <ChartCard title="Tool calls & errors" subtitle="Calls counted per period; errors from recorded calls" legend={<Legend items={tools} />} table={table(tools, fmtCount, 'Tool calls and errors per period')} empty={ts.some(b => b.toolCalls > 0) ? undefined : 'No tool calls in this range.'}>
+        <TimeColumns starts={starts} bucketMs={m.bucketMs} series={tools} format={fmtCount} whole label="Tool calls and errors over time" />
       </ChartCard>
     </div>
     <div className="viz-grid">

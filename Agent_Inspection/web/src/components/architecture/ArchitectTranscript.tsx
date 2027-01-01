@@ -98,13 +98,13 @@ export function ArchitectTranscript({ events, pendingPrompt, thinking, approval 
           : item.kind === 'prompt'
             ? <li key={item.key} className="ac-you"><div className="ac-bubble"><MessageText text={item.text} /></div><time dateTime={new Date(item.ts).toISOString()}>{time(item.ts)}</time></li>
             : <li key={item.key} className={item.kind === 'error' ? 'ac-reply ac-failed' : 'ac-reply'}>
-              <span className="ac-avatar" aria-hidden="true"><Icon name={item.kind === 'error' ? 'alert' : 'sparkle'} size={13} /></span>
+              <span className="ac-avatar" aria-hidden="true"><Icon name={item.kind === 'error' ? 'alert' : 'agent'} size={13} /></span>
               <div className="ac-reply-body"><div className="ac-reply-meta"><strong>{item.kind === 'error' ? 'Something went wrong' : 'Architect'}</strong><time dateTime={new Date(item.ts).toISOString()}>{time(item.ts)}</time></div><div className="ac-reply-text"><MessageText text={item.text} /></div></div>
             </li>)}
         {pendingPrompt && <li className="ac-you ac-sending"><div className="ac-bubble"><MessageText text={pendingPrompt} /></div><span className="ac-sent-label">Sending…</span></li>}
         {approval && <li className="ac-reply ac-approval-row">{approval}</li>}
         {thinking && !approval && <li className="ac-reply ac-thinking">
-          <span className="ac-avatar" aria-hidden="true"><Icon name="sparkle" size={13} /></span>
+          <span className="ac-avatar" aria-hidden="true"><Icon name="agent" size={13} /></span>
           <div className="ac-typing" role="status"><span className="ac-dots" aria-hidden="true"><i /><i /><i /></span><span>{thinking}</span></div>
         </li>}
       </ol>

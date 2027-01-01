@@ -23,10 +23,10 @@ export function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number]
   return [ref, width];
 }
 
-/** 0 plus 2-4 clean ticks (1/2/5 steps) covering `max`. */
-export function niceTicks(max: number): number[] {
+/** 0 plus 2-4 clean ticks (1/2/5 steps) covering `max`. Counts pass `whole` so no two ticks round to one label. */
+export function niceTicks(max: number, whole = false): number[] {
   if (!(max > 0)) return [0, 1];
-  const rough = max / 3; const mag = 10 ** Math.floor(Math.log10(rough)); const step = [1, 2, 5, 10].map(m => m * mag).find(s => s >= rough) ?? 10 * mag;
+  const rough = max / 3; const mag = 10 ** Math.floor(Math.log10(rough)); const clean = [1, 2, 5, 10].map(m => m * mag).find(s => s >= rough) ?? 10 * mag; const step = whole ? Math.max(1, clean) : clean;
   const ticks: number[] = []; for (let t = 0; t < max + step * 0.999; t += step) ticks.push(Number(t.toPrecision(12)));
   return ticks.length < 2 ? [0, step] : ticks;
 }
@@ -48,19 +48,19 @@ export function Legend({ items }: { items: { label: string; color: string; kind?
   return <ul className="viz-legend">{items.map(item => <li key={item.label}><span className={`viz-key viz-key-${item.kind ?? 'rect'}`} style={{ background: item.color }} aria-hidden="true" />{item.label}</li>)}</ul>;
 }
 
-interface ChartCardProps { title: string; subtitle?: ReactNode; legend?: ReactNode; table: ReactNode; wide?: boolean; children: ReactNode; note?: ReactNode }
+interface ChartCardProps { title: string; subtitle?: ReactNode; legend?: ReactNode; table: ReactNode; wide?: boolean; children: ReactNode; note?: ReactNode; /** Shown in place of the plot when every value is zero. */ empty?: string }
 /** Card that owns the title, legend and the "View as table" twin every chart carries. */
-export function ChartCard({ title, subtitle, legend, table, wide, children, note }: ChartCardProps) {
+export function ChartCard({ title, subtitle, legend, table, wide, children, note, empty }: ChartCardProps) {
   const [asTable, setAsTable] = useState(false);
   return <figure className={`viz-card${wide ? ' viz-card-wide' : ''}`}>
-    <header><div><h4>{title}</h4>{subtitle && <p>{subtitle}</p>}</div><button type="button" className="viz-table-toggle" aria-pressed={asTable} onClick={() => setAsTable(v => !v)}>{asTable ? 'View as chart' : 'View as table'}</button></header>
-    {legend}
-    {asTable ? <div className="viz-table-scroll">{table}</div> : children}
+    <header><div><h4>{title}</h4>{subtitle && <p>{subtitle}</p>}</div>{!empty && <button type="button" className="viz-table-toggle" aria-pressed={asTable} onClick={() => setAsTable(v => !v)}>{asTable ? 'View as chart' : 'View as table'}</button>}</header>
+    {!empty && legend}
+    {empty ? <p className="viz-none">{empty}</p> : asTable ? <div className="viz-table-scroll">{table}</div> : children}
     {note && <figcaption>{note}</figcaption>}
   </figure>;
 }
 
-interface TimeChartProps { starts: number[]; bucketMs: number; series: ChartSeries[]; format: (value: number) => string; label: string; onSelect?: (index: number, key?: string) => void }
+interface TimeChartProps { starts: number[]; bucketMs: number; series: ChartSeries[]; format: (value: number) => string; label: string; whole?: boolean; onSelect?: (index: number, key?: string) => void }
 
 /** Keyboard + pointer state shared by the column and line charts: one active bucket, arrow keys move it. */
 function useActive(count: number, onSelect?: (index: number) => void) {
@@ -79,7 +79,7 @@ function Axes({ width, ticks, scaleY, starts, bucketMs, band, format }: { width:
   const every = Math.max(1, Math.ceil(TICK_SPACING / Math.max(band, 1)));
   return <g aria-hidden="true">
     {ticks.map(t => <g key={t}><line className={t === 0 ? 'viz-baseline' : 'viz-gridline'} x1={MARGIN.left} x2={width - MARGIN.right} y1={scaleY(t)} y2={scaleY(t)} /><text className="viz-tick" x={MARGIN.left - 8} y={scaleY(t)} dy="0.32em" textAnchor="end">{format(t)}</text></g>)}
-    {starts.map((s, i) => (starts.length - 1 - i) % every === 0 && <text key={s} className="viz-tick" x={MARGIN.left + band * (i + 0.5)} y={MARGIN.top + PLOT_HEIGHT + 16} textAnchor="middle">{timeLabel(s, bucketMs)}</text>)}
+    {starts.map((s, i) => (starts.length - 1 - i) % every === 0 && <text key={s} className="viz-tick" x={i === starts.length - 1 ? width - MARGIN.right : MARGIN.left + band * (i + 0.5)} y={MARGIN.top + PLOT_HEIGHT + 16} textAnchor={i === starts.length - 1 ? 'end' : 'middle'}>{timeLabel(s, bucketMs)}</text>)}
   </g>;
 }
 
@@ -93,11 +93,11 @@ function Tooltip({ x, width, title, rows, hint }: { x: number; width: number; ti
 }
 
 /** Stacked columns over time. Each segment is a click target; the column band is the hover target. */
-export function TimeColumns({ starts, bucketMs, series, format, label, onSelect }: TimeChartProps) {
+export function TimeColumns({ starts, bucketMs, series, format, label, whole, onSelect }: TimeChartProps) {
   const [ref, measured] = useWidth<HTMLDivElement>(); const width = Math.max(MIN_WIDTH, measured);
   const n = starts.length; const band = (width - MARGIN.left - MARGIN.right) / Math.max(n, 1);
   const totals = starts.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0));
-  const ticks = niceTicks(Math.max(0, ...totals)); const top = ticks.at(-1)!;
+  const ticks = niceTicks(Math.max(0, ...totals), whole); const top = ticks.at(-1)!;
   const scaleY = (v: number) => MARGIN.top + PLOT_HEIGHT - (v / top) * PLOT_HEIGHT;
   const barW = Math.max(1, Math.min(BAR_MAX, band - GAP * 2));
   const { active, setActive, onKeyDown, onFocus, onBlur } = useActive(n, onSelect);
@@ -143,14 +143,6 @@ export function TimeLines({ starts, bucketMs, series, format, label }: TimeChart
     </svg>
     {active !== undefined && <Tooltip x={cx(active)} width={width} title={bucketRange(starts[active], bucketMs)} rows={series.map(s => ({ label: s.label, color: s.color, value: s.values[active] === null ? 'No finished runs' : format(s.values[active]!) }))} />}
   </div>;
-}
-
-/** Tile sparkline: de-emphasis stroke, current period marked. */
-export function Sparkline({ values }: { values: number[] }) {
-  if (values.length < 2 || !values.some(v => v > 0)) return null;
-  const w = 96; const h = 24; const max = Math.max(...values);
-  const pts = values.map((v, i) => [(i / (values.length - 1)) * (w - 4) + 2, h - 2 - (v / max) * (h - 4)] as const);
-  return <svg className="viz-spark" width={w} height={h} aria-hidden="true"><path d={pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x},${y}`).join('')} /><circle cx={pts.at(-1)![0]} cy={pts.at(-1)![1]} r={2.5} /></svg>;
 }
 
 export interface RankedRow { key: string; label: string; detail?: string; value: number; display: string; cells?: ReactNode[]; onSelect?: () => void }

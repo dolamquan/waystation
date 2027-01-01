@@ -3,11 +3,13 @@ import { providerLabel } from '../../../shared/agentProviders.ts';
 import type { Agent, PendingInterception, TeamView } from '../api.ts';
 import { CREW, subagentsByParent } from '../crew.ts';
 import { STATUS_LABEL } from '../format.ts';
-import { stationOffices } from '../stationOffices.ts';
-import { splitOffices, useClosedOffices } from '../stationOfficeTabs.ts';
+import type { ProjectFolder } from '../projectFolders.ts';
+import { OpenFolderDialog, parentFolder, type OpenFolderMode } from './OpenFolderDialog.tsx';
+import { useWorkspaces } from '../workspaces.ts';
 import { OfficeTabs } from './OfficeTabs.tsx';
 import { teamAgentIds, teamSeats } from '../stationLayout.ts';
 import { useDragPan } from '../useStationViewport.ts';
+import { CloseWorkspaceDialog } from './CloseWorkspaceDialog.tsx';
 import { CrewAvatar } from './CrewAvatar.tsx';
 import { Icon } from './Icon.tsx';
 import type { Notify } from './StationApproval.tsx';
@@ -19,7 +21,10 @@ interface AgentWorldProps {
   readonly connected: boolean;
   readonly authError: boolean;
   readonly onSelect: (id: string) => void;
-  readonly onLaunch: () => void;
+  /** Opens the launch dialog, preset to a working folder when one is known. */
+  readonly onLaunch: (cwd?: string) => void;
+  /** Opens the new-team dialog for a working folder. */
+  readonly onNewTeam?: (cwd?: string) => void;
   readonly teams?: readonly TeamView[];
   readonly onOpenTeam?: (teamId: string) => void;
   /** Held tool calls, shown as Approve / Deny panels on their agents' nodes. */
@@ -156,7 +161,7 @@ function liveLabel(demo: boolean, connected: boolean, authError: boolean): strin
   return authError ? 'Access token required' : 'Connecting';
 }
 
-export function AgentWorld({ agents, selectedId, connected, authError, onSelect, onLaunch, teams = [], onOpenTeam, pending = [], notify, ready, onLook }: AgentWorldProps) {
+export function AgentWorld({ agents, selectedId, connected, authError, onSelect, onLaunch, onNewTeam, teams = [], onOpenTeam, pending = [], notify, ready, onLook }: AgentWorldProps) {
   const [officeKey, setOfficeKey] = useState<string>();
   const officeId = useId();
   const [motionPaused, setMotionPaused] = useState(false);
@@ -169,9 +174,14 @@ export function AgentWorld({ agents, selectedId, connected, authError, onSelect,
   const collapse = useCallback(() => setExpanded(false), []);
   useExpandedLock(expanded, collapse);
   const paused = motionPaused || reducedMotion;
-  const offices = useMemo(() => stationOffices(agents, teams), [agents, teams]);
-  const { closedKeys, close: closeOffices, open: reopenOffice } = useClosedOffices();
-  const openOffices = useMemo(() => splitOffices(offices, closedKeys).open, [offices, closedKeys]);
+  const [folderDialog, setFolderDialog] = useState<OpenFolderMode>();
+  // The same workspace list (and closed state) as the console board's project strip.
+  const workspaces = useWorkspaces(agents, teams, notify);
+  const { all: offices, open: openOffices, closedKeys, close: closeWorkspaces, reopen: reopenOffice, openedFor: activeOpened } = workspaces;
+  const showOpenedFolder = (opened: ProjectFolder) => {
+    const key = workspaces.showOpened(opened);
+    if (key) setOfficeKey(key);
+  };
   const office = openOffices.find(candidate => candidate.key === officeKey) ?? openOffices[0];
   const activeOfficeKey = office?.key;
   // Keep the current office as sessions arrive, and fall back when its last session leaves.
@@ -226,8 +236,13 @@ export function AgentWorld({ agents, selectedId, connected, authError, onSelect,
       </header>
 
       {!demo && offices.length > 0 && <div className="office-switcher">
-        <OfficeTabs offices={offices} closedKeys={closedKeys} activeKey={activeOfficeKey} tabIdPrefix={officeId} panelId={`${officeId}-panel`} onSelect={setOfficeKey} onClose={closeOffices} onOpen={reopenOffice} />
+        <OfficeTabs offices={offices} closedKeys={closedKeys} activeKey={activeOfficeKey} tabIdPrefix={officeId} panelId={`${officeId}-panel`} onSelect={setOfficeKey} onClose={closeWorkspaces} onOpen={reopenOffice} onOpenFolder={connected ? setFolderDialog : undefined} />
         <span className="office-location" title={office?.path}>{office ? office.path ?? 'Working folder unknown' : 'All workspaces closed'}</span>
+        {office && activeOpened(office.key) && <button
+          className="world-tool world-tool-text office-close-project"
+          title="Remove this project from Waystation and stop everything running in it. Nothing on disk changes."
+          onClick={() => closeWorkspaces([office.key])}
+        ><Icon name="close" size={12} />Close project</button>}
       </div>}
 
       <div className="world-body" id={`${officeId}-panel`} role={!demo && office ? 'tabpanel' : undefined} aria-labelledby={!demo && office ? `${officeId}-tab-${openOffices.indexOf(office)}` : undefined}>
@@ -239,9 +254,11 @@ export function AgentWorld({ agents, selectedId, connected, authError, onSelect,
             : <div className="world-empty">
               <span className="world-empty-mark"><CrewAvatar character={CREW[2]} size={36} animated={false} /></span>
               <h3>{authError ? 'Connect to your workspace' : allClosed ? 'All workspaces are closed' : connected ? 'No sessions here yet' : 'Connecting to the daemon…'}</h3>
-              <p>{authError ? 'Open the daemon’s access link to connect your agents.' : allClosed ? 'Reopen one from the Workspaces menu above the canvas.' : connected ?'Launch an agent, or start Claude Code or Codex in a terminal. Each session appears here as a node.' : 'Sessions appear here as soon as the local daemon connects.'}</p>
+              <p>{authError ? 'Open the daemon’s access link to connect your agents.' : allClosed ? 'Reopen one from the Workspaces menu above the canvas.' : connected ? (office?.path ? `Launch an agent or start a team in ${office.path}. No editor needed.` : 'Open a project folder, launch an agent, or start Claude Code or Codex in a terminal. Each session appears here as a node.') : 'Sessions appear here as soon as the local daemon connects.'}</p>
               <div className="world-empty-actions">
-                {connected && <button className="btn btn-go" onClick={onLaunch}><Icon name="plus" size={15} />Launch an agent</button>}
+                {connected && <button className="btn btn-go" onClick={() => onLaunch(office?.path)}><Icon name="plus" size={15} />{office?.path ? 'Launch an agent here' : 'Launch an agent'}</button>}
+                {connected && office?.path && onNewTeam && <button className="btn" onClick={() => onNewTeam(office.path)}>Start a team here</button>}
+                {connected && <button className="btn" onClick={() => setFolderDialog('existing')}><Icon name="folder" size={15} />Open a folder</button>}
                 <button className="btn" onClick={toggleDemo}>Explore the demo</button>
               </div>
             </div>}
@@ -273,6 +290,8 @@ export function AgentWorld({ agents, selectedId, connected, authError, onSelect,
           <div className="world-legend" aria-label="Status key"><span><i className="legend-working" />Working</span><span><i className="legend-waiting" />Needs you</span><span><i className="legend-idle" />Idle</span></div>
         </aside>
       </div>
+      {workspaces.pendingClose && <CloseWorkspaceDialog plan={workspaces.pendingClose.plan} onConfirm={workspaces.confirmClose} onClose={workspaces.cancelClose} />}
+      {folderDialog && <OpenFolderDialog initialMode={folderDialog} defaultPath={folderDialog === 'new' ? parentFolder(office?.path) : ''} onClose={() => setFolderDialog(undefined)} onOpened={showOpenedFolder} notify={notify} />}
     </section>
   );
 }

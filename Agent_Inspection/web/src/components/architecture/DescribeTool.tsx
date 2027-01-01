@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { request } from '../../api.ts';
 import { Icon } from '../Icon.tsx';
 import { StatusBadge, WorkspaceEmpty } from './ArchitectureUI.tsx';
+import { AuthSecretPicker, NO_SAVED_SECRET, savedSecretFields, type AuthSecretChoice } from './AgentSecrets.tsx';
 import { argumentRows, isAbort, message, preview, type AddTool, type GenerateResult, type ToolDraft, type ToolWriter } from './toolCatalog.ts';
 
 const EXAMPLES = [
@@ -36,13 +37,13 @@ export function DescribeTool({ project, writers, agentName, addTool, onManageCon
   };
   const cancel = () => { abort.current?.abort(); abort.current = undefined; setBusy(false); };
 
-  if (!writers.length) return <WorkspaceEmpty icon="sparkle" title="Connect a model to write tools"
-    action={<button type="button" className="btn btn-go" onClick={onManageConnections}><Icon name="link" size={14} />Add an LLM connection</button>}>
+  if (!writers.length) return <WorkspaceEmpty icon="plug" title="Connect a model to write tools"
+    action={<button type="button" className="btn btn-go" onClick={onManageConnections}><Icon name="plug" size={14} />Add an LLM connection</button>}>
     A model writes the tool from your description and tests it before you add it. Add an OpenAI, Anthropic or compatible API connection, then come back here.</WorkspaceEmpty>;
   if (busy) return <div className="add-tool-progress" role="status" aria-live="polite">
     <span className="add-tool-spinner" aria-hidden="true" /><div><strong>{result ? 'Revising and testing the tool…' : 'Writing and testing the tool…'}</strong><p>This can take up to a minute. Nothing is added until you review it.</p></div>
     <button type="button" className="btn btn-small" onClick={cancel}>Cancel</button></div>;
-  if (result) return <DraftReview key={JSON.stringify(result.draft)} result={result} agentName={agentName} addTool={addTool} error={error}
+  if (result) return <DraftReview key={JSON.stringify(result.draft)} project={project} result={result} agentName={agentName} addTool={addTool} error={error}
     onRevise={(change, draft) => { void generate(change, draft); }} onStartOver={() => { setResult(undefined); setError(''); }} />;
 
   const ready = description.trim().length >= MIN_DESCRIPTION && !!writer;
@@ -54,16 +55,16 @@ export function DescribeTool({ project, writers, agentName, addTool, onManageCon
     <label className="add-tool-field">Written by<select className="text-input" value={writer} onChange={e => setWriter(e.target.value)}>{writers.map(w => <option key={w.id} value={w.id}>{w.label} · {w.model}</option>)}</select>
       <small>Uses this LLM connection once per attempt. Stronger models write better tools.</small></label>
     {error && <p className="arch-error" role="alert">{error}</p>}
-    <div className="add-tool-actions"><button className="btn btn-go" disabled={!ready}><Icon name="sparkle" size={14} />Write the tool</button>
+    <div className="add-tool-actions"><button className="btn btn-go" disabled={!ready}><Icon name="edit" size={14} />Write the tool</button>
       {description.trim().length < MIN_DESCRIPTION && <small>Describe it in at least {MIN_DESCRIPTION} characters.</small>}</div>
   </form>;
 }
 
-interface ReviewProps { result: GenerateResult; agentName: string; addTool: AddTool; error: string; onRevise: (change: string, draft: ToolDraft) => void; onStartOver: () => void }
+interface ReviewProps { project: string; result: GenerateResult; agentName: string; addTool: AddTool; error: string; onRevise: (change: string, draft: ToolDraft) => void; onStartOver: () => void }
 
-function DraftReview({ result: { draft, test }, agentName, addTool, error: reviseError, onRevise, onStartOver }: ReviewProps) {
+function DraftReview({ project, result: { draft, test }, agentName, addTool, error: reviseError, onRevise, onStartOver }: ReviewProps) {
   const [name, setName] = useState(draft.name); const [description, setDescription] = useState(draft.description);
-  const [secret, setSecret] = useState(''); const [change, setChange] = useState('');
+  const [secret, setSecret] = useState(''); const [saved, setSaved] = useState<AuthSecretChoice>(NO_SAVED_SECRET); const [change, setChange] = useState('');
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const rows = argumentRows(draft.inputSchema);
   const edited: ToolDraft = { ...draft, name: name.trim() || draft.name, description: description.trim() || draft.description };
@@ -71,7 +72,8 @@ function DraftReview({ result: { draft, test }, agentName, addTool, error: revis
   const add = async () => {
     if (!name.trim() || !descriptionValid) return;
     setBusy(true); setError('');
-    try { await addTool({ kind: 'custom', draft: edited, name: edited.name, ...(draft.needsCredential && secret.trim() ? { secret: secret.trim() } : {}) }); }
+    const credential = !draft.needsCredential ? {} : saved.secretId ? savedSecretFields(saved) : secret.trim() ? { secret: secret.trim() } : {};
+    try { await addTool({ kind: 'custom', draft: edited, name: edited.name, ...credential }); }
     catch (e) { setError(message(e)); setBusy(false); }
   };
   return <form className="add-tool-flow add-tool-draft" aria-label="Review the tool" onSubmit={e => { e.preventDefault(); void add(); }}>
@@ -89,8 +91,12 @@ function DraftReview({ result: { draft, test }, agentName, addTool, error: revis
       <div><dt>Test</dt><dd>{'output' in test ? <div className="add-tool-test"><pre aria-label="Test input">{preview(test.input)}</pre><Icon name="arrow" size={14} /><pre aria-label="Test output">{preview(test.output)}</pre></div> : test.skipped}</dd></div>
     </dl>
     <details className="add-tool-code"><summary>View code</summary>{draft.implementation === 'javascript' ? <pre aria-label="Tool code">{draft.code}</pre> : <pre aria-label="Tool request">{`${draft.method ?? 'GET'} ${draft.url}\n\nArguments schema:\n${preview(draft.inputSchema)}`}</pre>}</details>
-    {draft.needsCredential && <label className="add-tool-field">API key<input className="text-input" type="password" autoComplete="off" spellCheck={false} maxLength={8192} value={secret} onChange={e => setSecret(e.target.value)} aria-describedby="add-tool-cred-help" />
-      <small id="add-tool-cred-help">{draft.credentialHint || 'Sent as the Authorization header.'} Stored locally and never shown to the model. Leave empty to add it later; calls fail until it is set.</small></label>}
+    {draft.needsCredential && <>
+      <AuthSecretPicker project={project} value={saved} onChange={setSaved} pasteLabel="Paste a key just for this tool…" />
+      {!saved.secretId && <label className="add-tool-field">API key<input className="text-input" type="password" autoComplete="off" spellCheck={false} maxLength={8192} value={secret} onChange={e => setSecret(e.target.value)} aria-describedby="add-tool-cred-help" />
+        <small id="add-tool-cred-help">{draft.credentialHint || 'Sent as the Authorization header.'} Stored locally and never shown to the model. Leave empty to add it later; calls fail until it is set.</small></label>}
+      {saved.secretId && draft.credentialHint && <small className="platform-help">The API expects: {draft.credentialHint}</small>}
+    </>}
     <div className="add-tool-revise"><label className="add-tool-field">Ask for changes<input className="text-input" maxLength={2000} value={change} placeholder="e.g. Also return the exchange rate date" onChange={e => setChange(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (change.trim().length >= 10) onRevise(change.trim(), draft); } }} /></label>
       <button type="button" className="btn" disabled={busy || change.trim().length < 10} onClick={() => onRevise(change.trim(), draft)}><Icon name="refresh" size={14} />Rewrite</button></div>

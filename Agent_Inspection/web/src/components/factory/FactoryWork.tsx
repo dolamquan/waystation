@@ -6,6 +6,7 @@ import type { Agent } from '../../../../daemon/domain/types.ts';
 import { FactoryWorkflow } from './FactoryWorkflow.tsx';
 import { FactoryAgentRoster } from './FactoryRuntime.tsx';
 import { factoryCurrentActivity, workflowProgress } from './workflowState.ts';
+import { Icon } from '../Icon.tsx';
 
 export function FactoryStatusBadge({ item }: { item: FactoryItem }) {
   return <span className={`factory-badge factory-status-${item.status}`}>{FACTORY_STATUS_LABELS[item.status]}</span>;
@@ -13,7 +14,7 @@ export function FactoryStatusBadge({ item }: { item: FactoryItem }) {
 export function FactoryWorkList({ items, onOpen }: { items: FactoryItem[]; onOpen: (id: string) => void }) {
   return <div className="factory-work-list">{items.map(item => { const progress = workflowProgress(item); return <button className="factory-work-row" onClick={() => onOpen(item.id)} key={item.id}>
     <span><strong>{item.title}</strong><small>{item.definition.workflow.name} · configuration v{item.definition.revision} · {progress.completed}/{progress.total} stages complete</small></span>
-    <FactoryStatusBadge item={item} /><span className="factory-row-arrow" aria-hidden="true">→</span>
+    <FactoryStatusBadge item={item} /><span className="factory-row-arrow" aria-hidden="true"><Icon name="arrow" size={14} /></span>
   </button>; })}</div>;
 }
 /** An attempt's result: structured when the agent used the factory bridge, otherwise its replies. */
@@ -50,7 +51,7 @@ export function FactoryItemDetail({ item, refresh, onBack, onOpenAgent, agents, 
     finally { setBusy(false); }
   };
   return <section className="factory-item" aria-label="Work item details">
-    <button className="factory-back" onClick={onBack}>← All work</button>
+    <button className="factory-back" onClick={onBack}><Icon name="back" size={14} />All work</button>
     <div className="factory-section-head"><div><h2>{item.title}</h2><p>{item.definition.workflow.name} · configuration v{item.definition.revision}</p></div><FactoryStatusBadge item={item} /></div>
     <div className="factory-callout"><p>{factoryCurrentActivity(item, agents)}</p><div className="factory-actions">
       {item.status === 'queued' && <button className="btn btn-go" disabled={busy} onClick={() => void action('start')}>Start work</button>}

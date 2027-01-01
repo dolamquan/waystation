@@ -54,7 +54,13 @@ try {
   const migrated = await call('list_tiles');
   assert.ok(migrated.tiles.some((tile: any) => tile.id === 'legacy-tile'));
   await note.getByRole('button', { name: 'Edit note' }).click();
-  await note.getByRole('textbox', { name: 'Note Markdown' }).fill('# Edited in the app\nAgent-created notes remain editable.');
+  await note.getByRole('textbox', { name: 'Note text' }).click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Control+Alt+1');
+  await page.keyboard.type('Edited in the app');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Agent-created notes remain editable.');
   await note.getByRole('button', { name: 'Save note' }).click();
   await note.getByRole('heading', { name: 'Edited in the app' }).waitFor();
   assert.match((await call('get_tile', { id: created.tile.id })).tile.content, /Edited in the app/);

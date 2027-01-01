@@ -28,6 +28,17 @@ async function makeRuntime() {
 }
 
 describe('real desktop daemon lifecycle', () => {
+  it('replaces a stale daemon.json whose pid was reused by another process and whose port is closed', async () => {
+    const runtime = await makeRuntime();
+    const stale = { port: await freePort(), token: 'deadbeef'.repeat(8), pid: process.pid, startedAt: Date.now() - 86_400_000, dev: false };
+    writeFileSync(join(runtime.home, 'daemon.json'), JSON.stringify(stale));
+    writeFileSync(join(runtime.home, 'daemon.lock'), JSON.stringify({ pid: process.pid, id: 'stale-lock' }));
+    const info = await runtime.start();
+    expect(info.pid).not.toBe(process.pid);
+    expect(runtime.owned).toBe(true);
+    expect(await probeDaemon(info)).toBe(true);
+  }, 90_000);
+
   it('authenticates readiness, reuses the daemon without taking ownership, and releases flags on IPC shutdown', async () => {
     const owner = await makeRuntime();
     const info = await owner.start();

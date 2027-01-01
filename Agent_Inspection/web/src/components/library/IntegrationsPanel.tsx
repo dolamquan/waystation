@@ -119,7 +119,7 @@ function McpSection({ notify, ask }: SectionProps) {
   return (
     <section className="ops-section" aria-labelledby="int-mcp">
       <div className="section-heading">
-        <div><h2 id="int-mcp">Connected tools <span className="status-pill">MCP</span></h2><p>Give agents a browser, access to GitHub and more. Start with a ready-made connection below.</p></div>
+        <div><h2 id="int-mcp">MCP servers</h2><p>Give agents a browser, access to GitHub and more.</p></div>
         <button className="btn" onClick={() => setDraft(draft ? undefined : BLANK)} aria-expanded={!!draft}><Icon name="plus" size={15} />Custom server</button>
       </div>
       {error && <div className="detail-load-error" role="alert"><p>Couldn’t load MCP servers. {error}</p><button className="btn" onClick={() => void load()}>Try again</button></div>}
@@ -128,7 +128,7 @@ function McpSection({ notify, ask }: SectionProps) {
           onCancel={() => setDraft(undefined)} onSaved={() => { setDraft(undefined); void load(); }} />
       )}
       {loading && <p className="workspace-loading" role="status">Loading connected tools…</p>}
-      {!loading && !error && servers.length === 0 && !draft && <p className="detail-empty-text">Connect your first tool with a quick connection below, or add a custom server.</p>}
+      {!loading && !error && servers.length === 0 && !draft && <p className="detail-empty-text">No servers connected. Set one up from the list below, or add a custom server.</p>}
       <ul className="ops-list" aria-label="Your MCP servers">
         {servers.map((s) => (
           <McpRow key={s.id} server={s} test={tests[s.id]} onTest={() => void test(s)} onEdit={() => edit(s)}
@@ -136,13 +136,12 @@ function McpSection({ notify, ask }: SectionProps) {
             onDelete={() => ask({ title: `Delete ${s.label}?`, body: 'Its stored secrets are deleted too. Running agents keep it until they stop.', label: 'Delete', action: () => act(() => integrationsApi.deleteMcp(s.id), `${s.label} deleted`) })} />
         ))}
       </ul>
-      <h3 className="connection-presets-heading">Quick connections <small>Choose a tool to get started</small></h3>
+      <h3 className="connection-presets-heading">Ready to set up</h3>
       <ul className="int-presets" aria-label="MCP server presets">
         {presets.map((p) => (
           <li key={p.id} className="int-preset">
-            <strong>{p.label}</strong>
-            <p>{p.description}</p>
-            <button className="btn btn-small" onClick={() => fromPreset(p)} aria-label={`Add ${p.label}`}><Icon name="plus" size={13} />Set up {p.label}</button>
+            <div><strong>{p.label}</strong><p>{p.description}</p></div>
+            <button className="btn btn-small" onClick={() => fromPreset(p)} aria-label={`Set up ${p.label}`}>Set up</button>
           </li>
         ))}
       </ul>
@@ -371,7 +370,7 @@ function PluginsSection({ notify, ask }: SectionProps) {
                 <button className="detail-switch" role="switch" aria-checked={p.enabledGlobally} aria-label={`${p.name} enabled for all Claude sessions`} disabled={busy === p.id}
                   onClick={() => void runCli(p.id, () => integrationsApi.setPluginEnabled(p.id, !p.enabledGlobally), p.enabledGlobally ? `${p.name} disabled` : `${p.name} enabled`)}><span /></button>
               </span>
-              <button className="btn btn-small btn-danger" disabled={busy === p.id}
+              <button className="btn btn-small btn-ghost quiet-danger" disabled={busy === p.id}
                 onClick={() => ask({ title: `Uninstall ${p.name}?`, body: 'It is removed from Claude Code for every session, not just Waystation agents.', label: 'Uninstall', action: () => runCli(p.id, () => integrationsApi.uninstallPlugin(p.id), `${p.name} uninstalled`) })}>
                 {busy === p.id ? 'Working…' : 'Uninstall'}
               </button>

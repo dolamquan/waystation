@@ -23,7 +23,7 @@
 .outputs-turn-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .outputs-turn-head time { font-size: 12px; color: var(--muted); }
 .outputs-turn-prompt { margin: 0; font-size: 14px; color: var(--text-2); line-height: 1.5; overflow-wrap: anywhere; }
-.outputs-turn-prompt > span, .outputs-turn-result > span { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); margin-bottom: 2px; }
+.outputs-turn-prompt > span, .outputs-turn-result > span { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
 .outputs-turn-result { border-left: 2px solid var(--line-strong); padding-left: 11px; }
 .outputs-turn-result p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .outputs-turn-result a { color: var(--accent); }

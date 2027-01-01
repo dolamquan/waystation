@@ -1,5 +1,5 @@
 import { spawn, execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { parseDaemonInfo, isFreshDaemonInfo, forwardRedacted } from '../scripts/waystation.mjs';
 
@@ -45,6 +45,37 @@ export async function probeDaemon(info) {
   } catch { return false; }
 }
 
+/**
+ * True when nothing accepts connections on the recorded port, meaning daemon.json is
+ * stale (e.g. Windows reused the old daemon's pid after a reboot). Timeouts and HTTP
+ * errors return false because something may still own the port.
+ * @param {DaemonInfo} info
+ * @returns {Promise<boolean>}
+ */
+export async function daemonPortClosed(info) {
+  try {
+    await fetch(`http://127.0.0.1:${info.port}/api/health`, { signal: AbortSignal.timeout(1500), redirect: 'error' });
+    return false;
+  } catch (error) {
+    return error?.cause?.code === 'ECONNREFUSED';
+  }
+}
+
+/**
+ * Remove daemon.json and the daemon.lock written by the same dead daemon. daemon.json is
+ * only written once the server listens, so a closed port proves that pid's daemon is gone;
+ * a lock owned by any other pid may belong to a daemon still starting and is left alone.
+ * @param {string} home
+ * @param {DaemonInfo} info
+ */
+export function clearStaleDaemon(home, info) {
+  const lock = join(home, 'daemon.lock');
+  let lockPid;
+  try { lockPid = JSON.parse(readFileSync(lock, 'utf8')).pid; } catch { /* absent or unreadable: leave it */ }
+  if (lockPid === info.pid) rmSync(lock, { force: true });
+  rmSync(join(home, 'daemon.json'), { force: true });
+}
+
 export class DesktopRuntime {
   /** @type {import('node:child_process').ChildProcess | undefined} */
   child = undefined;
@@ -67,9 +98,13 @@ export class DesktopRuntime {
   async start() {
     const existing = readDaemon(this.home);
     if (existing && pidIsAlive(existing.pid)) {
-      if (!await probeDaemon(existing)) throw new Error('A Waystation daemon is running but could not be authenticated. Stop it in its terminal and try again. Older versions need a restart.');
-      this.info = existing;
-      return existing;
+      if (await probeDaemon(existing)) {
+        this.info = existing;
+        return existing;
+      }
+      // A refused connection means daemon.json is stale (its pid was reused); launch a fresh daemon.
+      if (!await daemonPortClosed(existing)) throw new Error('A Waystation daemon is running but could not be authenticated. Stop it in its terminal and try again. Older versions need a restart.');
+      clearStaleDaemon(this.home, existing);
     }
     this.stopping = false;
     const launchedAt = Date.now();

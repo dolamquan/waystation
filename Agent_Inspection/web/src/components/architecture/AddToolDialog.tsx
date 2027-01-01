@@ -58,12 +58,12 @@ export function AddToolDialog({ documentId, project, node, revision, onAdded, on
     : !catalog ? <p role="status" className="platform-help">Loading tool options…</p>
     : flow === 'mcp' ? <AddMcpTool catalog={catalog} project={project} agentName={agentName} addTool={addTool} />
     : flow === 'describe' ? <DescribeTool project={project} writers={catalog.writers} agentName={agentName} addTool={addTool} onManageConnections={onManageConnections} />
-    : flow === 'search' ? <AddSearchTool connections={catalog.searchConnections} agentName={agentName} addTool={addTool} />
+    : flow === 'search' ? <AddSearchTool project={project} connections={catalog.searchConnections} agentName={agentName} addTool={addTool} />
     : flow === 'code' ? <AddRunCode agentName={agentName} addTool={addTool} />
     : <div className="add-tool-choices">
       <ChoiceCard icon="search" title="Search the web" onPick={() => setFlow('search')}>Tavily search with your API key. Results come back with sources.</ChoiceCard>
-      <ChoiceCard icon="link" title="Connect an MCP server" onPick={() => setFlow('mcp')}>GitHub, Context7, DeepWiki and more. Pick which of its tools the agent may use.</ChoiceCard>
-      <ChoiceCard icon="sparkle" title="Describe a tool" onPick={() => setFlow('describe')}>Say what it should do. A model writes it, tests it, and shows you before adding.</ChoiceCard>
+      <ChoiceCard icon="plug" title="Connect an MCP server" onPick={() => setFlow('mcp')}>GitHub, Context7, DeepWiki and more. Pick which of its tools the agent may use.</ChoiceCard>
+      <ChoiceCard icon="edit" title="Describe a tool" onPick={() => setFlow('describe')}>Say what it should do. A model writes it, tests it, and shows you before adding.</ChoiceCard>
       <ChoiceCard icon="terminal" title="Run code" onPick={() => setFlow('code')} disabled={!isApi ? 'Coding runtimes already run code on your machine, with approvals.' : codeOn ? 'Already on for this agent.' : undefined}>
         Lets the agent write and run short programs in an isolated sandbox.</ChoiceCard>
     </div>;

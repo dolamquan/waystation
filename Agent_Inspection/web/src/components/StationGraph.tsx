@@ -51,7 +51,7 @@ function NodeSignal({ agent, isReady, context }: Pick<NodeProps, 'agent' | 'isRe
   }
   if (bubble?.kind === 'ask') return <div className="node-ask"><Icon name="message" size={13} />Waiting for your reply</div>;
   if (isReady && context.onLook) {
-    return <button className="node-ready" onClick={() => context.onLook?.(agent.id)} aria-label={`${agent.name} finished a change. Ready to look`}><Icon name="sparkle" size={13} />Ready to look<Icon name="arrow" size={13} /></button>;
+    return <button className="node-ready" onClick={() => context.onLook?.(agent.id)} aria-label={`${agent.name} finished a change. Ready to look`}><Icon name="eye" size={13} />Ready to look<Icon name="arrow" size={13} /></button>;
   }
   return null;
 }

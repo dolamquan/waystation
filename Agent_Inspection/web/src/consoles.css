@@ -7,11 +7,12 @@
   --console-muted: var(--on-deep-muted);
   --console-accent: var(--on-deep);
   display: flex; flex-direction: column; gap: 12px;
-  min-height: 30rem; height: calc(100vh - 72px - 24px); height: calc(100dvh - 72px - 24px);
-  padding: 12px; border-radius: 10px;
-  background: var(--console-bg); color: var(--console-text);
+  /* Fills the plate: viewport minus the gutters, the header and the page's own padding. */
+  min-height: 30rem; height: calc(100dvh - 2 * var(--gutter) - var(--topbar-h) - 20px);
+  padding: 0; border-radius: 0;
+  background: transparent; color: var(--console-text);
 }
-.console-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.console-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .console-toolbar .btn-ghost { color: var(--console-text); border-color: var(--console-line); }
 .console-switch { margin-left: auto; }
 .console-toggle-on { background: var(--console-line); }
@@ -30,10 +31,30 @@
   background: transparent; color: var(--console-muted); text-align: left; font-size: 12px; cursor: pointer;
 }
 .console-rail .console-rail-on { background: var(--console-tile); border-color: var(--console-line); color: var(--console-text); }
-.console-tiles { display: grid; gap: 10px; flex: 1; min-width: 0; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
+/* Two rows fill the board; further rows keep that height and scroll, so 15 sessions are as readable as four. */
+.console-tiles {
+  --tile-gap: 6px;
+  display: grid; gap: var(--tile-gap); flex: 1; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-width: thin;
+  scrollbar-color: var(--console-muted) transparent;
+  grid-auto-rows: minmax(max(17rem, calc((100% - var(--tile-gap)) / 2)), 1fr);
+}
+/* Three across from three sessions up. Six tracks, so one or two tiles left over share the last row instead of leaving a hole. */
+@media (min-width: 1101px) {
+  :is(.console-tiles-3, .console-tiles-4) > .console-tile { grid-column: span 2; }
+  :is(.console-tiles-3, .console-tiles-4) > .console-tile:nth-last-child(2):nth-child(3n + 1),
+  :is(.console-tiles-3, .console-tiles-4) > .console-tile:last-child:nth-child(3n + 2) { grid-column: span 3; }
+  :is(.console-tiles-3, .console-tiles-4) > .console-tile:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+}
+/* Two across on narrower windows, where a third of the width is too little for a terminal. */
+@media (max-width: 1100px) {
+  .console-tiles:not(.console-tiles-1) > .console-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 .console-tiles-1 { grid-template-columns: 1fr; }
-.console-tiles-2, .console-tiles-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.console-tiles-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.console-tiles-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.console-tiles-3, .console-tiles-4 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1100px) {
+  .console-tiles-3, .console-tiles-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 760px) {
   .console-tiles-2, .console-tiles-3, .console-tiles-4 { grid-template-columns: 1fr; }
   .console-rail { width: 7rem; }
@@ -44,12 +65,22 @@
   border: 1px solid var(--console-line); border-radius: 8px; background: var(--console-tile);
 }
 .console-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--console-line); font-size: 12px; }
+@media (min-width: 761px) {
+  .console-board-expanded { padding: 8px; gap: 8px; }
+  .console-tiles .console-head { padding: 2px 6px 2px 10px; }
+}
 .console-head .icon-btn { color: var(--console-muted); }
 .console-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .console-meta { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--console-muted); }
 .console-status { color: var(--console-muted); text-transform: capitalize; }
 .terminal-pane { flex: 1; min-height: 0; padding: 6px 4px 4px 8px; }
 .terminal-pane .xterm { height: 100%; }
+.terminal-pane { position: relative; }
+.terminal-pane-host { height: 100%; }
+/* "Copied" after a copy from the terminal; it never takes space from the terminal itself. */
+.terminal-notice { position: absolute; top: 8px; right: 12px; padding: 3px 9px; border-radius: 6px; font-size: 12px;
+  background: rgba(20, 22, 28, 0.92); color: #e6e6ea; border: 1px solid #2c3a55; pointer-events: none; }
+.terminal-notice[hidden] { display: none; }
 
 .console-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--console-muted); }
 .console-dot-working { background: var(--green); box-shadow: 0 0 6px color-mix(in srgb, var(--green-soft) 67%, transparent); }
@@ -75,10 +106,7 @@
 .console-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
 
 /* The board is the page in console view: no heading, doodle or footer, so the terminals get the height. */
-.dashboard-content[data-view="consoles"] { max-width: none; padding: 12px; }
-.dashboard-content[data-view="consoles"] > .page-heading,
-.dashboard-content[data-view="consoles"] > .dashboard-footer { display: none; }
-@media (max-width: 560px) { .console-board { height: calc(100dvh - 59px - 24px); } }
+:root .tower .dashboard-content[data-view="consoles"] { max-width: none; padding: 4px 20px 16px; }
 
 /* Full screen: above the sidebar (25) and drawer (30), below dialogs (50) and toasts (60). */
 .console-board-expanded { position: fixed; inset: 0; z-index: 40; height: auto; min-height: 0; border-radius: 0; }

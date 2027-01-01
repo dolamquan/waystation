@@ -11,9 +11,11 @@ export const DENY_PREFIX =
   'The user reviewed this tool call in Agent Control Tower (their PreToolUse hook) and declined it. The user\'s feedback:';
 
 /**
- * @param {{behavior: 'allow', updatedInput?: object} | {behavior: 'deny', message: string} | {behavior: 'ask'}} decision
+ * `pass` is review mode letting a read-only tool call through: no output, so Claude Code's own permission rules apply.
+ * @param {{behavior: 'allow', updatedInput?: object} | {behavior: 'deny', message: string} | {behavior: 'ask'} | {behavior: 'pass'}} decision
  */
 export function buildPreToolUseOutput(decision) {
+  if (decision && decision.behavior === 'pass') return undefined;
   const base = { hookEventName: 'PreToolUse' };
   if (decision.behavior === 'allow') {
     return {
@@ -75,6 +77,29 @@ export function interceptFlagPath(towerHome, sessionId) {
 
 export function isIntercepting(towerHome, sessionId) {
   return SAFE_ID.test(sessionId) && existsSync(interceptFlagPath(towerHome, sessionId));
+}
+
+export function reviewGateFlagPath(towerHome, sessionId) {
+  return join(towerHome, 'review-gate', sessionId);
+}
+
+/** The operator turned on "require review before commit" for this session. */
+export function isReviewGated(towerHome, sessionId) {
+  return SAFE_ID.test(sessionId) && existsSync(reviewGateFlagPath(towerHome, sessionId));
+}
+
+/**
+ * git commit/push (and commit-tree, send-pack), gh pr create/merge and gh api, anywhere in a shell command. Broad on purpose:
+ * a false match only asks for a review. A guardrail, not a sandbox. Mirrors GATED_COMMAND in daemon/review/service.ts.
+ */
+export const GATED_COMMAND = /\bgit(?:\.exe)?\b[\s\S]*?\b(?:commit|push|commit-tree|send-pack)\b|\bgh(?:\.exe)?\s+(?:pr\s+(?:create|merge)|api)\b/i;
+
+export const SHELL_TOOLS = ['Bash', 'PowerShell'];
+
+/** Only shell tool calls running a gated command need the daemon's review check. */
+export function needsReviewGate(input) {
+  const command = input && input.tool_input && typeof input.tool_input.command === 'string' ? input.tool_input.command : '';
+  return Boolean(input) && SHELL_TOOLS.includes(input.tool_name) && GATED_COMMAND.test(command);
 }
 
 /**

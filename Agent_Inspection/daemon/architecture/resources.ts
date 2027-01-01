@@ -13,6 +13,7 @@ import { validateArchitecture } from '../../shared/architecture.ts';
 import { validateResource, type MemoryConfig, type ToolConfig, type OutputConfig, type JsonSchema, type RouterConfig } from '../../shared/agentResources.ts';
 import type { ArchitectureStore } from './store.ts';
 import { McpHttpClient } from './mcpClient.ts';
+import { AgentSecrets } from './secrets.ts';
 import { assertResolvedHostAllowed } from '../library/urlGuard.ts';
 /** Built agents may reach loopback (local dev services) but never link-local/metadata, private or CGNAT ranges unless WAYSTATION_ALLOW_PRIVATE_FETCH=1. */
 const OUTBOUND = { allowLoopback: process.env.WAYSTATION_HOSTED !== '1' };
@@ -101,7 +102,11 @@ export class AgentResources {
     let created: string | undefined; let updated: string | undefined; const prior: Record<string, string | undefined> = {}; const priorRefs: Record<string, { source: string; prefix: string }> = {};
     if (rawSecrets && typeof rawSecrets === 'object' && !Array.isArray(rawSecrets)) {
       const entries = Object.entries(rawSecrets).filter(([, value]) => value !== '');
-      if (entries.some(([name, value]) => !['password', 'authorization'].includes(name) || typeof value !== 'string' || !value || value.length > 8192 || /[\r\n]/.test(value))) throw new LibraryInputError('Secrets must be single-line password or authorization values under 8192 characters.');
+      // A value is either pasted text or a link to a saved secret: { secretId, format?: 'bearer' | 'raw' }.
+      const isLink = (value: unknown): value is { secretId: string; format?: unknown } => !!value && typeof value === 'object' && typeof (value as { secretId?: unknown }).secretId === 'string';
+      if (entries.some(([name, value]) => !['password', 'authorization'].includes(name) || (!isLink(value) && (typeof value !== 'string' || !value || value.length > 8192 || /[\r\n]/.test(value))))) throw new LibraryInputError('Secrets must be single-line password or authorization values under 8192 characters, or a saved secret.');
+      const vault = new AgentSecrets(this.deps);
+      const links = Object.fromEntries(entries.filter(([, value]) => isLink(value)).map(([name, value]) => { const link = value as { secretId: string; format?: unknown }; return [name, name === 'password' ? { source: vault.reference(doc.project, link.secretId, 'password'), prefix: '' as const } : vault.authorization(doc.project, link.secretId, link.format ?? 'bearer')]; }));
       if (entries.length) {
         if (!((config.type === 'memory' && config.backend === 'postgres') || (config.type === 'tool' && config.implementation !== 'javascript') || (config.type === 'output' && config.destination === 'webhook'))) throw new LibraryInputError('This resource does not accept credentials.');
         const allowedName = config.type === 'memory' ? 'password' : 'authorization';
@@ -109,7 +114,7 @@ export class AgentResources {
         const existing = 'credentialId' in config ? config.credentialId : undefined;
         if (existing) this.secret(doc.project, existing, allowedName);
         const id = existing || randomUUID(); if (!existing) created = id; else updated = id;
-        for (const [name, value] of entries) { const key = `${prefix(id)}${name}`; prior[name] = this.deps.secrets.get(key); const source = this.deps.secrets.reference(key); if (source) priorRefs[name] = { source, prefix: this.deps.secrets.referencePrefix(key) }; this.deps.secrets.set(key, value as string); }
+        for (const [name, value] of entries) { const key = `${prefix(id)}${name}`; prior[name] = this.deps.secrets.get(key); const source = this.deps.secrets.reference(key); if (source) priorRefs[name] = { source, prefix: this.deps.secrets.referencePrefix(key) }; if (links[name]) this.deps.secrets.alias(key, links[name].source, links[name].prefix); else this.deps.secrets.set(key, value as string); }
         if (created) this.deps.store.saveRecord('architecture_credentials', { id, project: doc.project, createdAt: Date.now() } satisfies Credential);
         node.config = { ...config, credentialId: id } as typeof config;
       }
@@ -238,7 +243,8 @@ export class AgentResources {
     const content = c.format === 'json' ? JSON.stringify(value, null, 2) : text;
     if (c.destination === 'dashboard') return { destination: 'dashboard', value };
     if (c.destination === 'webhook') { await this.http(ctx, c, 'POST', { runId: ctx.runId, agentId: ctx.agentNodeId, output: value }, 15000); return { destination: 'webhook', delivered: true }; }
-    const requested = c.path!.replaceAll('{runId}', ctx.runId);
+    const now = new Date(); const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const requested = c.path!.replaceAll('{runId}', ctx.runId).replaceAll('{date}', date);
     try { const safe = resolveInsideCwd(ctx.document.project, requested); mkdirSync(dirname(safe.abs), { recursive: true }); const checked = resolveInsideCwd(ctx.document.project, requested); writeFileSync(checked.abs, content, { encoding: 'utf8', flag: 'wx' }); return { destination: 'file', path: checked.rel }; }
     catch { throw new LibraryInputError('Output file could not be created. Use a writable project-relative path containing {runId}; existing files are never overwritten.'); }
   }

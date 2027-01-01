@@ -5,7 +5,7 @@ import { tileLabel, urlLabel, type LocalTile } from './canvasTiles.ts';
 import { EditableName } from './EditableName.tsx';
 import { FileTile } from './FileTile.tsx';
 import { NoteTile } from './NoteTile.tsx';
-import { TileChooser } from './TileChooser.tsx';
+import { TileChooser, type OpenConsoleOptions } from './TileChooser.tsx';
 import { WorktreeTile } from './WorktreeTile.tsx';
 import './canvasTiles.css';
 import './fileTiles.css';
@@ -38,7 +38,7 @@ export function LocalTileHeader({ tile, onClose, onRename }: {
 export function LocalTileBody({ tile, defaultCwd, onOpenConsole, onShowPage, onShowFile, onOrchestrate, onWorktree }: {
   readonly tile: LocalTile;
   readonly defaultCwd: string;
-  readonly onOpenConsole: (kind: ConsoleKind, cwd: string, name?: string) => Promise<boolean>;
+  readonly onOpenConsole: (kind: ConsoleKind, cwd: string, name?: string, options?: OpenConsoleOptions) => Promise<boolean>;
   readonly onShowPage: (url: string, name?: string) => void;
   readonly onShowFile: (root: string, path: string, name?: string) => void;
   readonly onOrchestrate: (name?: string) => void;
@@ -48,5 +48,6 @@ export function LocalTileBody({ tile, defaultCwd, onOpenConsole, onShowPage, onS
   if (tile.kind === 'file' && tile.root && tile.path) return <FileTile root={tile.root} path={tile.path} />;
   if (tile.kind === 'note') return <NoteTile tile={tile} />;
   if (tile.kind === 'worktree') return <WorktreeTile tile={tile} onSelect={onWorktree} onOpenConsole={onOpenConsole} />;
-  return <TileChooser defaultCwd={defaultCwd} onOpenConsole={onOpenConsole} onBrowse={onShowPage} onOpenFile={onShowFile} onOrchestrate={onOrchestrate} onWorktree={onWorktree} />;
+  return <TileChooser defaultCwd={defaultCwd} onOpenConsole={onOpenConsole}
+    canvas={{ onBrowse: onShowPage, onOpenFile: onShowFile, onOrchestrate, onWorktree }} />;
 }

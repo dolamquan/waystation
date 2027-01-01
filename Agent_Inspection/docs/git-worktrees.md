@@ -2,7 +2,7 @@
 
 Git worktrees let you work on separate branches in separate folders while sharing one repository.
 
-Choose **New tile → Worktree**, enter a repository folder, and select an existing worktree or expand **Create a worktree**. You can create a new branch from `HEAD` (or another commit or branch), or check out an existing local branch that is not already in use. The optional destination must be a new folder with an existing parent; leaving it blank creates a sibling folder named after the repository and branch.
+On the canvas, choose **New tile → Worktree**, enter a repository folder, and select an existing worktree or expand **Create a worktree**. You can create a new branch from `HEAD` (or another commit or branch), or check out an existing local branch that is not already in use. The optional destination must be a new folder with an existing parent; leaving it blank creates a sibling folder named after the repository and branch.
 
 Choose **Open worktree tile** to save the manager on the canvas. It remembers the repository and selected worktree across reloads. From there, open Claude Code, Codex, or a console in that worktree. The manager stays available so you can open additional tiles. Closing it leaves the worktree, branch, and running terminals intact.
 

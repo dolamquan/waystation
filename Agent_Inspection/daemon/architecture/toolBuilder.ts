@@ -13,6 +13,7 @@ import type { BrainConnections } from './brains.ts';
 import type { AgentSandboxes } from './sandboxes.ts';
 import type { AgentResources } from './resources.ts';
 import { McpHttpClient, type McpToolDefinition } from './mcpClient.ts';
+import { AgentSecrets } from './secrets.ts';
 
 /**
  * Turns "I want my agent to be able to do X" into a working, attached tool in one step, so operators never have
@@ -81,10 +82,18 @@ export class AgentToolBuilder {
 
   private root(project: unknown): string { try { return folderRoot(project); } catch (e) { throw new LibraryInputError((e as Error).message); } }
 
+  /** The header value a saved secret (from the Secrets tab) produces, for probing before anything is saved. */
+  private savedAuthorization(root: string, raw: Record<string, unknown>): string | undefined {
+    if (typeof raw.secretId !== 'string' || !raw.secretId) return undefined;
+    const { source, prefix } = new AgentSecrets(this.deps).authorization(root, raw.secretId, raw.secretFormat ?? 'bearer');
+    const value = this.deps.secrets.get(source); if (!value) throw new LibraryInputError('This secret is revoked. Replace its value before using it.');
+    return `${prefix}${value}`;
+  }
+
   /** Resolves where an MCP server lives and how to authenticate: a saved connection, a Library server, a preset, or a pasted URL. */
   private mcpEndpoint(root: string, raw: Record<string, unknown>): { url: string; authorization?: string; connectionId?: string; suggested: string; label: string } {
     const token = typeof raw.token === 'string' && raw.token.trim() ? raw.token.trim() : undefined;
-    const bearer = token ? (/^bearer\s/i.test(token) ? token : `Bearer ${token}`) : undefined;
+    const bearer = token ? (/^bearer\s/i.test(token) ? token : `Bearer ${token}`) : this.savedAuthorization(root, raw);
     if (typeof raw.connectionId === 'string' && raw.connectionId) {
       const c = this.platform.connections(root).find(x => x.id === raw.connectionId && x.kind === 'mcp');
       if (!c) throw new LibraryInputError('That MCP connection is not in this project.');
@@ -212,6 +221,7 @@ export class AgentToolBuilder {
       }
       case 'web_search': {
         let connectionId = typeof raw.connectionId === 'string' ? raw.connectionId : '';
+        if (!connectionId && typeof raw.secretId === 'string' && raw.secretId) connectionId = this.platform.saveConnection(doc.project, { kind: 'tavily', name: 'Tavily', secretId: raw.secretId }).id;
         if (!connectionId) { if (typeof raw.apiKey !== 'string' || !raw.apiKey.trim()) throw new LibraryInputError('Paste your Tavily API key (from app.tavily.com), or pick a saved key.'); connectionId = this.platform.saveConnection(doc.project, { kind: 'tavily', name: 'Tavily', secret: raw.apiKey.trim() }).id; }
         capability = await this.platform.publishCapability(doc.project, { name: name ?? 'Web search', description: '', spec: { kind: 'tavily', connectionId, functionName: this.unique('web_search', used), maxResults: Number.isInteger(raw.maxResults) ? raw.maxResults : 5, searchDepth: raw.searchDepth === 'advanced' ? 'advanced' : 'basic', includeDomains: Array.isArray(raw.includeDomains) ? raw.includeDomains : [], excludeDomains: Array.isArray(raw.excludeDomains) ? raw.excludeDomains : [] } });
         message = 'Web search added.';
@@ -222,8 +232,12 @@ export class AgentToolBuilder {
         if (!Array.isArray(raw.allow) || !raw.allow.length) throw new LibraryInputError('Tick at least one tool to give the agent.');
         const server = typeof raw.server === 'string' && raw.server ? raw.server : endpoint.suggested;
         // Reuse a saved connection to the same server unless a new token was supplied.
-        const existing = endpoint.connectionId ?? (!raw.token ? this.platform.connections(doc.project).find(c => c.kind === 'mcp' && c.endpoint === endpoint.url && c.hasSecret === !!endpoint.authorization)?.id : undefined);
-        const connectionId = existing ?? this.platform.saveConnection(doc.project, { kind: 'mcp', name: endpoint.label, endpoint: endpoint.url, ...(endpoint.authorization ? { secret: endpoint.authorization } : {}) }).id;
+        // A saved secret is linked, not copied, so replacing it in Secrets updates this tool too.
+        const savedSecret = !raw.token && !endpoint.connectionId && typeof raw.secretId === 'string' && raw.secretId ? raw.secretId : undefined;
+        const existing = endpoint.connectionId ?? (!raw.token && !savedSecret ? this.platform.connections(doc.project).find(c => c.kind === 'mcp' && c.endpoint === endpoint.url && c.hasSecret === !!endpoint.authorization)?.id : undefined);
+        const connectionId = existing ?? this.platform.saveConnection(doc.project, savedSecret
+          ? { kind: 'mcp', name: endpoint.label, endpoint: endpoint.url, secretId: savedSecret, secretFormat: raw.secretFormat ?? 'bearer' }
+          : { kind: 'mcp', name: endpoint.label, endpoint: endpoint.url, ...(endpoint.authorization ? { secret: endpoint.authorization } : {}) }).id;
         capability = await this.platform.publishCapability(doc.project, { name: name ?? endpoint.label, description: '', spec: { kind: 'mcp', connectionId, server, approval: raw.approval === 'trust_read_only' ? 'trust_read_only' : 'always', allow: raw.allow } });
         message = `${raw.allow.length} tool${raw.allow.length === 1 ? '' : 's'} from ${endpoint.label} added.`;
         break;
@@ -233,7 +247,8 @@ export class AgentToolBuilder {
         const config: Record<string, unknown> = draft.implementation === 'javascript'
           ? { type: 'tool', implementation: 'javascript', functionName: this.unique(draft.functionName, used), inputSchema: draft.inputSchema, code: draft.code, timeoutMs: 1000, readOnly: draft.readOnly }
           : { type: 'tool', implementation: 'http', functionName: this.unique(draft.functionName, used), inputSchema: draft.inputSchema, method: draft.method, url: draft.url, timeoutMs: 15000, readOnly: draft.readOnly };
-        if (draft.implementation === 'http' && typeof raw.secret === 'string' && raw.secret.trim()) config.credentialId = this.resources.storeCredential(doc.project, 'authorization', raw.secret.trim());
+        if (draft.implementation === 'http' && typeof raw.secretId === 'string' && raw.secretId) { const { source, prefix } = new AgentSecrets(this.deps).authorization(doc.project, raw.secretId, raw.secretFormat ?? 'bearer'); config.credentialId = this.resources.linkCredential(doc.project, 'authorization', source, undefined, prefix); }
+        else if (draft.implementation === 'http' && typeof raw.secret === 'string' && raw.secret.trim()) config.credentialId = this.resources.storeCredential(doc.project, 'authorization', raw.secret.trim());
         capability = await this.platform.publishCapability(doc.project, { name: name ?? draft.name, description: draft.description, spec: { kind: 'tool', config } });
         message = `${draft.name} added${draft.readOnly ? '' : '; it can change things, so each call asks for approval'}.`;
         break;

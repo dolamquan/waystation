@@ -27,7 +27,7 @@ tower.launch = raw => {
       const edge = latest.document.edges.find(e => e.target === 'response')!;
       await automation.call('update_architecture', { id, expectedRevision: latest.document.revision, operations: [
         { type: 'remove_edge', id: edge.id },
-        { type: 'put_node', node: { id: 'human-approval', kind: 'approval', name: 'Human approval', description: 'A person reviews the response before delivery.', x: 820, y: 400 } },
+        { type: 'put_node', node: { id: 'human-approval', kind: 'approval', name: 'Human approval', description: 'A person reviews the response before delivery.', x: 820, y: 400, config: { type: 'approval', message: 'Review the response before delivery.', timeoutMinutes: 30 } } },
         { type: 'put_edge', edge: { id: 'review-gate', source: edge.source, target: 'human-approval', label: 'Review' } },
         { type: 'put_edge', edge: { id: 'approved-result', source: 'human-approval', target: 'response', label: 'Approved' } },
       ] }, grant, host);
@@ -37,6 +37,8 @@ tower.launch = raw => {
   }, 300);
   return agent;
 };
+/** Simulated architects have no process to stop; record the state a real stop leaves behind. */
+tower.stopAgent = async id => { const agent = tower.registry.get(id); if (agent) tower.registry.upsert('architecture-fixture', { ...agent, status: 'stopped' }); };
 const server = await startServer({ tower, host: '127.0.0.1', port, token, webDist: resolve('web/dist') });
 const modelServer = createServer(async (req, res) => {
   let body = ''; for await (const chunk of req) body += chunk;

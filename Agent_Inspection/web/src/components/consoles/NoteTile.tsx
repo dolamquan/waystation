@@ -1,14 +1,22 @@
-import { useState } from 'react';
+import type { Editor } from '@tiptap/react';
+import { useRef, useState } from 'react';
 import type { LocalTile } from './canvasTiles.ts';
 import { canvasApi } from './canvasApi.ts';
-import { MiniMarkdown } from './NotebookView.tsx';
+import { RichTextEditor } from '../richText/RichTextEditor.tsx';
+import { RichTextView } from '../richText/RichTextView.tsx';
+import { RichToolbar } from '../richText/RichToolbar.tsx';
 import './noteTile.css';
+
+const MAX_NOTE_CHARS = 100_000;
 
 export function NoteTile({ tile }: { readonly tile: LocalTile }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const [baseline, setBaseline] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [editor, setEditor] = useState<Editor>();
+  const saveButton = useRef<HTMLButtonElement>(null);
   const save = async () => {
     setSaving(true); setError('');
     try {
@@ -16,15 +24,21 @@ export function NoteTile({ tile }: { readonly tile: LocalTile }) {
     } catch (cause) { setError((cause as Error).message); }
     finally { setSaving(false); }
   };
-  const [baseline, setBaseline] = useState('');
   return <section className="canvas-note" aria-label="Canvas note">
     <div className="canvas-note-toolbar">
-      {editing ? <><button className="btn" disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save note'}</button>
-        <button className="btn btn-ghost" disabled={saving} onClick={() => setEditing(false)}>Cancel</button></>
+      {editing ? <><button ref={saveButton} className="btn" disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save note'}</button>
+        <button className="btn btn-ghost" disabled={saving} onClick={() => { setError(''); setEditing(false); }}>Cancel</button></>
         : <button className="btn btn-ghost" onClick={() => { setDraft(tile.content ?? ''); setBaseline(tile.content ?? ''); setEditing(true); }}>Edit note</button>}
+      {editing && editor && <RichToolbar editor={editor} />}
     </div>
     {error && <p role="alert">{error}</p>}
-    {editing ? <textarea className="text-input canvas-note-editor" aria-label="Note Markdown" maxLength={100_000} value={draft} onChange={event => setDraft(event.target.value)} />
-      : <MiniMarkdown text={tile.content ?? ''} />}
+    {editing ? <div className="canvas-note-editor" onKeyDown={event => {
+      event.stopPropagation();
+      // Tab indents, so Esc is the keyboard's way out of the text.
+      if (event.key === 'Escape') { event.preventDefault(); saveButton.current?.focus(); }
+    }}>
+      <RichTextEditor value={draft} onChange={setDraft} label="Note text" placeholder="Write something…" maxLength={MAX_NOTE_CHARS}
+        onLimit={() => setError('This note is full. Shorten it to add more.')} onEditor={setEditor} />
+    </div> : <RichTextView text={tile.content ?? ''} />}
   </section>;
 }

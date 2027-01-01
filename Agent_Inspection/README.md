@@ -14,6 +14,12 @@ The [hosted Architecture workspace](docs/hosted-agent-platform.md) adds a contai
 
 Agents can now [control Waystation through its built-in MCP](docs/waystation-mcp.md): create notes and tiles, open files and local previews, inspect their workspace, and show results in the canvas. New Waystation-managed sessions receive the tools automatically; `npm run mcp:configure -- --apply` connects external coding agents.
 
+[Review what agents changed](docs/code-review.md): per-turn diffs, risk flags, line comments sent back to the agent, approve or revert, a commit gate and second-opinion reviewers. Connect an Obsidian vault or Notion for context, review records and task sync.
+
+[Research with a coding agent](docs/research.md): collect papers, pages and files, ask questions answered with page citations you can click, and keep notes alongside, in an Obsidian vault if you like. It uses your existing Claude or Copilot sign-in instead of an API key.
+
+[Foundry](docs/foundry.md) turns approved tickets into checked branches or pull requests: agents build them in isolated containers, and the **Foundry** tab shows where each one is. It is an early version.
+
 Create and select [Git worktrees on the canvas](docs/git-worktrees.md), then launch Claude Code, Codex, or console tiles in them. Use a **Worktree** tile to keep a branch workspace manager on your board, or enable **Use a Git worktree** while creating a terminal tile.
 
 - **One view across vendors.** Native integrations, configured ACP agents and recognized CLI runtimes appear together. Process observations are labeled separately from managed conversations.
@@ -58,7 +64,7 @@ To send to an **idle Claude session in its original VS Code terminal**, run `npm
 
 Open the station to see live sessions as a crew of original vector characters: Pip, Mica, Orbit, Sprout, Bolt, and Nova. Character identities stay consistent for each session. Working characters type, waiting characters wave for attention, idle characters stroll, and stopped characters sleep. The scene is a visualization; character movement does not issue agent commands.
 
-Each working folder has its own office. Switch between **folder tabs** above the floor to see only that folder's agents and crew; the selected folder's full path appears below the tabs. Folders with the same name are distinguished by their parent paths. Team members share a table in their team's repository office, including members working in separate worktrees. Sessions without a known folder appear in **Unassigned**.
+Each working folder has its own office. To start somewhere new without another editor, choose **Workspaces → Open folder…** (or **New folder…** to create one), then **Launch an agent here** or **Start a team here**. **Close project** (or the tab's ×) closes the workspace and stops everything in it: agents, consoles, app previews and teams (disbanded, with their branches and worktrees kept). Waystation lists what will stop and asks first. Nothing on disk changes. Sessions Waystation cannot stop, such as a runtime owned by an editor, keep running and are named in that dialog. Switch between **folder tabs** above the floor to see only that folder's agents and crew; the selected folder's full path appears below the tabs. Folders with the same name are distinguished by their parent paths. Team members share a table in their team's repository office, including members working in separate worktrees. Sessions without a known folder appear in **Unassigned**.
 
 Agents launched through Waystation keep their name and controls when the background scanner discovers their session transcript. The managed session and its transcript observation share one dashboard entry. Genuine subagents and independent sessions remain separate.
 
@@ -101,7 +107,7 @@ Editor-hosted Codex threads can't be stopped from the tower. They share one app-
 
 ## Session history, recovery, and completion review
 
-**Session history** in the sidebar keeps conversations after they leave the live fleet. Search requests and replies, filter by project or status, and open the recorded conversation, activity, and file diffs. History starts with sessions Waystation sees after this update; it does not import every old transcript on your machine. Recorded history is retained locally in `tower.db` beyond the normal seven-day activity cleanup.
+**Session history** in the sidebar keeps conversations after they leave the live fleet. Search requests and replies, filter by project or status, and open the recorded conversation, activity, and file diffs. History starts with sessions Waystation sees after this update; it does not import every old transcript on your machine. Recorded history is retained locally in `tower.db` beyond the normal seven-day activity cleanup; the page shows the 100 most recent sessions.
 
 **Resume conversation** restores a closed Claude or Codex conversation with its original session id, name, model, role instructions, and saved library loadout. It waits idle for your next instruction. A conversation still open elsewhere cannot be resumed concurrently; team members are resumed through their team. Missing folders or missing conversation ids produce an explanation. Generated integration credentials are recreated, rather than saved in session history.
 
@@ -280,10 +286,12 @@ Safety rules:
 
 Reach your station from a phone or another computer on your private network. It is off until you turn it on in **Usage & schedules → Setup checks → Remote access**.
 
-1. Install [Tailscale](https://tailscale.com) on this PC and on your phone, signed in to the same tailnet.
-2. On this PC, run `tailscale serve --bg 4318` (or the gateway port you choose). Tailscale publishes the gateway with HTTPS to your own devices only.
-3. In Waystation, turn on remote access and enter the machine's Tailscale name (for example `my-pc.tail1234.ts.net`).
-4. Choose what the device may do and click **Show a pairing code**. Open `https://my-pc.tail1234.ts.net` on the phone and enter the code. It is valid once, for 5 minutes.
+1. Click **Turn on remote access**, then **Sign in to Tailscale** and approve in your browser. Waystation joins your [Tailscale](https://tailscale.com) network as its own device (`waystation-<computer name>`): nothing else to install or run on this PC.
+2. Install the Tailscale app on your phone and sign in with the same account.
+3. Scan the QR code Waystation shows (or open the address, for example `https://waystation-my-pc.tail1234.ts.net`).
+4. Choose what the device may do and click **Show a pairing code**, then enter the code on the phone. It is valid once, for 5 minutes. Each browser (and a Home Screen icon, which has its own storage) pairs once.
+
+Prefer your own setup? Under **Advanced**, switch built-in Tailscale off and publish the gateway yourself, for example with `tailscale serve --bg 4318`, then enter the machine's Tailscale name. Developers build the built-in helper (`tsnet/`, Go 1.25+) with `npm run tsnet:build`; the installer build does it automatically.
 
 What each device may do:
 
@@ -294,7 +302,7 @@ What each device may do:
 | **Full control** | Everything, including terminals, files, browser tiles and launching agents. Only for devices you fully trust. |
 
 How it is protected:
-- The gateway listens on `127.0.0.1` only; Waystation never opens a port to your network. Tailscale Serve (or another tunnel you set up) publishes it.
+- The gateway listens on `127.0.0.1` only; Waystation never opens a port to your network or the internet. Built-in Tailscale (or Tailscale Serve, or another tunnel you set up) publishes it, with HTTPS, to devices on your own tailnet. Its sign-in is kept in `%LOCALAPPDATA%\agent-tower\tailnet`; **Sign out of Tailscale** removes this station from your tailnet.
 - Each device holds its own random token in an HttpOnly, SameSite=Strict cookie (Secure over HTTPS). Waystation stores only its SHA-256. Devices never see the local access token: the gateway adds it when it forwards an allowed request.
 - Anything not explicitly allowed for a level needs Full control. Remote-access settings, pairing, hook installation, agent bridges and the audit log are never reachable remotely.
 - Removing a device, or changing what it may do, closes its live connections at once. A device unused for 30 days must pair again. Every remote change is recorded in the audit log with the device name.
@@ -363,7 +371,7 @@ Waystation checks running Windows processes every four seconds. Dedicated Claude
 
 For an unfamiliar tool, open **Usage & schedules ? Setup checks ? Agent discovery**. Save its name and executable (for example `my-agent.exe`), or its entry-script package (for example `@example/coding-agent`). Rules are saved locally and apply without a restart. They identify running processes; they never launch the executable. Remove a custom rule to stop recognizing it without stopping its process.
 
-Detected providers retain their names in provider filters, cards, the station, details and session history. The usage view lists runtimes whose model/token/cost data is unavailable without counting them as zero usage. Process identity includes creation time, so a reused PID creates a separate history record. Process command lines are used only in memory and are not returned by discovery or saved in history.
+Detected providers retain their names in provider filters, cards, the station, details and session history. The usage view names runtimes whose model/token/cost data is unavailable without counting them as zero usage. Process identity includes creation time, so a reused PID creates a separate history record. Process command lines are used only in memory and are not returned by discovery or saved in history.
 
 Basic discovery observes a runtime, not individual conversations. It does not expose messages, tool activity, working folders, approval requests, model usage or conversation recovery. Editor runtimes may serve multiple conversations and cannot be stopped from Waystation. Standalone detected processes can be stopped only after verifying their creation time and executable identity. Managed launches, team tasks, templates and schedules use the shared provider catalog, including Claude, Codex and GitHub Copilot. Other tools need a provider adapter to gain managed capabilities. Providers hidden entirely inside an editor host, remote/WSL sessions, unusual runtime flags and unrecognized entry scripts need an additional discovery rule or dedicated integration. Waystation does not infer that every arbitrary process is a coding agent.
 
@@ -371,6 +379,8 @@ Basic discovery observes a runtime, not individual conversations. It does not ex
 ## Managed providers and GitHub Copilot
 
 The shared provider catalog (`shared/agentProviders.ts`) declares each managed adapter and its capabilities. The managed runner registry supplies the implementation. Launching, chat, approvals, interruption, history/recovery, model changes, templates, schedules, skills, context docs, MCP servers, notifications, team worktrees/task delivery, output review and runaway protection all consume the common runner lifecycle. Provider selectors enumerate the catalog rather than a fixed Claude/Codex pair.
+
+**Claude models.** The Claude model menus list what your signed-in Claude Code reports, checked again every hour and after each Claude Code update. Agents run on your installed Claude Code when it is newer than the copy inside the Agent SDK, since an older copy cannot run newer models. Set `WAYSTATION_CLAUDE_ENGINE=bundled` to always use the SDK's copy. A model newer than the price list is estimated at the highest price in its family, so spend caps still count it, until it is added to `daemon/usage/pricing.ts`.
 
 GitHub Copilot uses the official `@github/copilot-sdk` with its bundled runtime. Open **New agent** and choose **Copilot (Agent SDK)**, or choose Copilot for a team member or scheduled task. Model choices come from your signed-in Copilot account; custom model names remain available.
 

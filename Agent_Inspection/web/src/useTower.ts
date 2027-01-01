@@ -5,6 +5,7 @@ import {
 } from './api.ts';
 import { EMPTY_TURN_WATCH, watchAgents, watchEvent, type TurnWatch } from './readyToLook.ts';
 import type { CanvasReveal } from '../../shared/canvasReveal.ts';
+import { NO_EVENTS, appendEvent, stableAgents } from './towerFeed.ts';
 
 export interface TeamLogItem {
   readonly seq: number;
@@ -21,7 +22,11 @@ export interface TowerState {
   readonly agents: Agent[];
   readonly pending: PendingInterception[];
   readonly hooksInstalled: boolean;
-  readonly lastEvent?: AgentEvent;
+  /**
+   * Every event streamed since the previous render, oldest first. A new array only when new events arrived,
+   * so an effect keyed on it merges each event exactly once.
+   */
+  readonly eventBatch: readonly AgentEvent[];
   readonly teams: TeamView[];
   /** Recent team log entries, numbered so bursts arriving between renders are never dropped. */
   readonly teamLogFeed: readonly TeamLogItem[];
@@ -43,10 +48,13 @@ type Message =
   | { type: 'team_log'; entry: TeamLogEntry };
 
 const RECONNECT_MS = 1500;
-const INITIAL: TowerState = { connected: false, snapshotReady: false, agents: [], pending: [], hooksInstalled: false, authError: false, teams: [], teamLogFeed: [], turns: EMPTY_TURN_WATCH, contention: [] };
+/** Window event carrying `{ project, revision }` each time the daemon saves a planning sketch. */
+export const SKETCH_CHANGED_EVENT = 'waystation:sketch-changed';
+const INITIAL: TowerState = { connected: false, snapshotReady: false, agents: [], pending: [], hooksInstalled: false, authError: false, teams: [], teamLogFeed: [], turns: EMPTY_TURN_WATCH, contention: [], eventBatch: NO_EVENTS };
 
 function withAgents(state: TowerState, incoming: Agent[]): Pick<TowerState, 'agents' | 'turns'> {
-  const agents = uniqueAgents(incoming);
+  const agents = stableAgents(state.agents, uniqueAgents(incoming));
+  if (agents === state.agents) return { agents, turns: state.turns };
   return { agents, turns: watchAgents(state.turns, state.agents, agents, Date.now()) };
 }
 
@@ -60,7 +68,7 @@ function reduce(state: TowerState, msg: Message): TowerState {
     case 'pending':
       return { ...state, pending: msg.pending };
     case 'event':
-      return { ...state, lastEvent: msg.event, turns: watchEvent(state.turns, msg.event) };
+      return { ...state, eventBatch: appendEvent(state.eventBatch, msg.event), turns: watchEvent(state.turns, msg.event) };
     case 'teams':
       return { ...state, teams: msg.teams };
     case 'contention':
@@ -71,6 +79,36 @@ function reduce(state: TowerState, msg: Message): TowerState {
       return state;
   }
 }
+
+/**
+ * Applies queued updates at most once per animation frame, so a burst of socket frames costs one render.
+ * Hidden windows get no animation frames, so they fall back to a timer and keep badges and titles current.
+ */
+function frameScheduler(flush: () => void): { schedule: () => void; cancel: () => void } {
+  let cancelPending: (() => void) | undefined;
+  const run = () => { cancelPending = undefined; flush(); };
+  return {
+    schedule: () => {
+      if (cancelPending) return;
+      if (typeof requestAnimationFrame === 'function' && document.visibilityState !== 'hidden') {
+        // The backstop covers a window hidden after the frame was requested (that frame would never come).
+        const frame = requestAnimationFrame(() => { clearTimeout(backstop); run(); });
+        const backstop = setTimeout(() => { cancelAnimationFrame(frame); run(); }, HIDDEN_FLUSH_MS);
+        cancelPending = () => { cancelAnimationFrame(frame); clearTimeout(backstop); };
+      } else {
+        const handle = setTimeout(run, HIDDEN_FLUSH_MS);
+        cancelPending = () => clearTimeout(handle);
+      }
+    },
+    cancel: () => {
+      cancelPending?.();
+      cancelPending = undefined;
+    },
+  };
+}
+
+/** How often a hidden window applies updates (browsers clamp background timers to about 1 s anyway). */
+const HIDDEN_FLUSH_MS = 250;
 
 /** Live connection to the daemon. Reconnects automatically. */
 export function useTower(enabled: boolean): TowerState {
@@ -85,29 +123,45 @@ export function useTower(enabled: boolean): TowerState {
     let closed = false;
     let socket: WebSocket | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    // Frames are reduced here as they arrive and handed to React once per frame. The batch starts empty after
+    // each render, so components see each event once.
+    let latest: TowerState = INITIAL;
+    const frames = frameScheduler(() => {
+      const rendered = latest;
+      latest = { ...latest, eventBatch: NO_EVENTS };
+      setState(rendered);
+    });
+    const update = (change: (s: TowerState) => TowerState) => {
+      latest = change(latest);
+      frames.schedule();
+    };
 
     const connect = () => {
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
       const ws = new WebSocket(`${scheme}://${location.host}/ws`, socketProtocols());
       socket = ws;
-      ws.onopen = () => setState((s) => ({ ...s, connected: true, snapshotReady: false, authError: false }));
+      ws.onopen = () => update((s) => ({ ...s, connected: true, snapshotReady: false, authError: false }));
       ws.onclose = () => {
         if (closed) return;
-        setState((s) => ({ ...s, connected: false }));
+        update((s) => ({ ...s, connected: false }));
         retry = setTimeout(connect, RECONNECT_MS);
       };
       ws.onmessage = (raw) => {
+        let msg: Message;
         try {
-          const msg = JSON.parse(String(raw.data)) as Message;
-          setState((s) => reduce(s, msg));
+          msg = JSON.parse(String(raw.data)) as Message;
         } catch {
-          // ignore malformed frames
+          return; // ignore malformed frames
         }
+        // A sketch was saved (from another device, window or an agent): open boards fetch it now, not at their next poll.
+        if ((msg as { type: string }).type === 'sketch_changed') { window.dispatchEvent(new CustomEvent(SKETCH_CHANGED_EVENT, { detail: (msg as unknown as { change: unknown }).change })); return; }
+        update((s) => reduce(s, msg));
       };
     };
     connect();
     return () => {
       closed = true;
+      frames.cancel();
       if (retry) clearTimeout(retry);
       if (socket) {
         socket.onopen = null;

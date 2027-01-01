@@ -72,7 +72,7 @@ export function FolderBrowser({ root, selected, onSelect, onOpen }: {
     {error && <p className="tile-error" role="alert">{error}</p>}
     {listing && <ul className="folder-list" aria-label="Files">
       {dir && <li><button type="button" className="folder-row" onClick={() => setDir(crumbs.slice(0, -1).join('/'))}>
-        <span className="folder-icon"><Icon name="arrow" size={13} /></span><span className="folder-name">..</span>
+        <span className="folder-icon"><Icon name="up" size={13} /></span><span className="folder-name">..</span>
       </button></li>}
       {shown.map((entry) => {
         const path = inside(entry.name);

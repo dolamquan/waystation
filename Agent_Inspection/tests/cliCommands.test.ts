@@ -40,6 +40,7 @@ describe('resolveClaudeExe', () => {
 
   it('returns undefined when Claude Code is not installed', () => {
     expect(resolveClaudeExe({ PATH: 'C:\\nothing' }, () => false)).toBeUndefined();
+    expect(resolveClaudeExe({ PATH: '.;tools' }, () => true)).toBeUndefined();
   });
 });
 
@@ -94,13 +95,13 @@ describe('codexCliCommand', () => {
       resumeSessionId: '0199aaaa-bbbb-cccc-dddd-eeeeffff0000', model: 'gpt-5.5-codex', sandbox: true, mcpServers: TEAM_SERVERS,
     });
     expect(command.command).toBe('C:\\node\\node.exe');
-    expect(command.args.slice(0, 10)).toEqual([
-      'C:\\npm\\codex.js', 'resume', '0199aaaa-bbbb-cccc-dddd-eeeeffff0000', '-c', `developer_instructions=${JSON.stringify(WAYSTATION_CONTEXT)}`, '-m', 'gpt-5.5-codex', '-c', 'sandbox_mode="workspace-write"', '-c',
+    expect(command.args.slice(0, 12)).toEqual([
+      'C:\\npm\\codex.js', 'resume', '0199aaaa-bbbb-cccc-dddd-eeeeffff0000', '--no-alt-screen', '--no-daemon', '-c', `developer_instructions=${JSON.stringify(WAYSTATION_CONTEXT)}`, '-m', 'gpt-5.5-codex', '-c', 'sandbox_mode="workspace-write"', '-c',
     ]);
     expect(command.args).toContain('mcp_servers.team.env_vars=["AGENT_TOWER_TEAM_TOKEN"]');
   });
 
   it('forks a thread that is still open in another app', () => {
-    expect(codexCliCommand('node.exe', 'codex.js', { resumeSessionId: 'abc-123', fork: true }).args).toEqual(['codex.js', 'fork', 'abc-123', '-c', `developer_instructions=${JSON.stringify(WAYSTATION_CONTEXT)}`]);
+    expect(codexCliCommand('node.exe', 'codex.js', { resumeSessionId: 'abc-123', fork: true }).args).toEqual(['codex.js', 'fork', 'abc-123', '--no-alt-screen', '--no-daemon', '-c', `developer_instructions=${JSON.stringify(WAYSTATION_CONTEXT)}`]);
   });
 });

@@ -27,7 +27,17 @@ export function architectureRoutes(tower: Tower): Route[] {
     r('POST', '/api/agent-runs/:id/cancel', async ({ params }) => ({ run: await tower.library.agentRuns.cancel(params[0]) })),
     r('POST', '/api/agent-runs/:id/retry', ({ params }) => ({ run: tower.library.agentRuns.retry(params[0]) })),
     r('POST', '/api/agent-runs/:id/resume', ({ params, body }) => ({ run: tower.library.agentRuns.resume(params[0], bodyOf(body).allowUncertainReplay === true) })),
-    r('POST', '/api/agent-runs/:id/decision', ({ params, body }) => { const b = bodyOf(body); return { run: tower.library.agentRuns.decide(params[0], b.pendingId, b.allow) }; }),
+    r('POST', '/api/agent-runs/:id/decision', ({ params, body }) => { const b = bodyOf(body); return { run: tower.library.agentRuns.decide(params[0], b.pendingId, b.allow, b.comment) }; }),
+    r('POST', '/api/architectures/:id/delete', async ({ params, body }) => {
+      const doc = store.get(params[0]).document;
+      if (tower.library.agentRuns.hasActiveWork(doc.id)) throw new LibraryInputError('This workflow has a run in progress. Finish or cancel it in Agent activity, then delete the workflow.');
+      const live = tower.library.agentPlatform.deployments().filter(d => d.architectureId === doc.id && d.status === 'active').length;
+      if (live) throw new LibraryInputError(`This workflow has ${live} active deployment${live === 1 ? '' : 's'}. Pause ${live === 1 ? 'it' : 'them'} under Agents, then delete the workflow.`);
+      const { agentId } = store.remove(doc.id, bodyOf(body).expectedRevision);
+      const architect = agentId ? tower.registry.get(agentId) : undefined;
+      if (architect && architect.status !== 'stopped') await tower.stopAgent(architect.id).catch(() => undefined);
+      return { deleted: doc.id };
+    }),
     r('POST', '/api/architectures/:id/nodes/:node/run', ({ params, body }) => { const b = bodyOf(body); return { run: tower.library.agentRuns.start(params[0], params[1], b.text, b.expectedRevision) }; }),
     r('POST', '/api/architectures/:id/run', ({ params, body }) => { const b = bodyOf(body); return { run: tower.library.agentRuns.startWorkflow(params[0], b.text, b.expectedRevision, typeof b.entryNodeId === 'string' ? b.entryNodeId : undefined) }; }),
     r('POST', '/api/architectures/:id/nodes/:node/resource', ({ params, body }) => tower.library.resources.save(store, params[0], bodyOf(body).expectedRevision, params[1], bodyOf(body))),
@@ -91,6 +101,16 @@ export function architectureRoutes(tower: Tower): Route[] {
       if (proposal.operations.length) { try { applyArchitectureOperations(doc, proposal.operations); } catch (e) { throw new LibraryInputError(`The proposed design could not be validated: ${(e as Error).message}`); } }
       return { reply: tower.library.brains.sanitize(doc.project, proposal.reply), operations: proposal.operations, expectedRevision: doc.revision };
     }),
+    r('POST', '/api/architectures/:id/chat/clear', async ({ params }) => {
+      const { agentId } = store.get(params[0]);
+      if (agentId) {
+        // Stop first: if that fails the session stays attached and visible instead of working on unseen.
+        const architect = tower.registry.get(agentId);
+        if (architect && architect.status !== 'stopped') await tower.stopAgent(agentId);
+        store.detach(params[0], agentId);
+      }
+      return { ...store.get(params[0]), events: [] };
+    }),
     r('POST', '/api/architectures/:id/chat', async ({ params, body }) => {
       if (process.env.WAYSTATION_HOSTED === '1') throw new LibraryInputError('Use the API architect in the hosted workspace. Native coding sessions are disabled.');
       const b = bodyOf(body); const snapshot = store.get(params[0]);
@@ -112,8 +132,13 @@ export function architectureRoutes(tower: Tower): Route[] {
       // 'review-tools' routes EVERY tool call (file edits, shell, MCP) through operator approval and
       // drops user/project settings that could pre-approve tools. That is the most restrictive policy
       // that still lets the architect work, so file writes and shell commands can never run unattended.
-      const agent = tower.launch({ vendor, model, cwd: snapshot.document.project, name: 'Workflow architect', prompt,
-        appendSystemPrompt: architectureInstructions(snapshot.document.id), toolPolicy: 'review-tools', intercept: true });
+      const request = { vendor, model, cwd: snapshot.document.project, name: 'Workflow architect', prompt,
+        appendSystemPrompt: architectureInstructions(snapshot.document.id), toolPolicy: 'review-tools' as const, intercept: true };
+      // Restrained launches skip the automatic Waystation bridge, but the architect cannot work without
+      // get_architecture / update_architecture. Attach it explicitly; review-tools still gates every call.
+      const bridged = tower.library.automation.attachBridge(request);
+      if (!bridged.mcpServers?.waystation) throw new LibraryInputError('The workflow tools are not ready yet. Try again in a moment.');
+      const agent = tower.launch(request, { agentId: bridged.agentId, mcpServers: bridged.mcpServers, env: bridged.env });
       store.attach(params[0], agent.id);
       return { agentId: agent.id };
     }),

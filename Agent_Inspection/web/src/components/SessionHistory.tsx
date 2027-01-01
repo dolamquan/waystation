@@ -109,7 +109,6 @@ function SessionCard({ session, now, resuming, onOpen, onResume }: CardProps) {
   const isLong = !!request && (request.length > LONG_REQUEST_CHARS || request.split('\n').length > 3);
   return <li className={`history-card history-card-${session.state}`}>
     <header className="history-card-head">
-      <span className={`history-avatar vendor-${agent.vendor}`} aria-hidden="true">{agent.name.trim().charAt(0).toUpperCase() || '?'}</span>
       <div className="history-card-title">
         <h3>{agent.name}</h3>
         <p className="history-meta">{providerLabel(agent)}<span aria-hidden="true">·</span>{agent.project}</p>
