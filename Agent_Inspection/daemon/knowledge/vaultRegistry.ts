@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { basename, dirname, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { VaultAssignment, VaultRecord } from '../../shared/vaults.ts';
 import type { TowerStore } from '../store/db.ts';
 import { isSameFolder } from './obsidianApp.ts';
@@ -15,7 +15,11 @@ const MAX_ASSIGNMENTS = 500;
 const MAX_NAME = 80;
 
 const fail = (message: string): never => { throw new VaultError(message); };
-const isWithin = (root: string, path: string): boolean => { const rel = relative(root, path); return rel === '' || (!rel.startsWith('..') && resolve(path) === resolve(root, rel)); };
+function isWithin(root: string, path: string): boolean {
+  // On Windows, relative() returns an absolute path for another drive.
+  const rel = relative(root, path);
+  return !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep);
+}
 const folderKey = (path: string): string => { const full = resolve(path); return `folder:${process.platform === 'win32' ? full.toLowerCase() : full}`; };
 
 /** Agents read a whole vault, so a drive or a home folder is refused: it holds far more than notes. */

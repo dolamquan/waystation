@@ -23,7 +23,8 @@ const DIVIDER = /^\s*\|?(?:\s*:?-+:?\s*\|)+(?:\s*:?-+:?\s*)?$/;
 const MAX_COLUMNS = 24;
 const MAX_CELLS = 3000;
 /** Code spans and links first, so a `$` inside them is left alone. */
-const MATH = /(`[^`\n]*`|\]\([^()\n]*\))|(?<!\\)\$\$([^$\n]+)\$\$|(?<!\\)\$(?!\s)([^$\n]*[^$\s\\])\$(?!\d)|\\\(((?:(?!\\\)).)+)\\\)/g;
+const DOLLAR_MATH = /(`[^`\n]*`|\]\([^()\n]*\))|(?<!\\)\$\$([^$\n]+)\$\$|(?<!\\)\$(?!\s)([^$\n]*[^$\s\\])\$(?!\d)/g;
+const MATH = new RegExp(DOLLAR_MATH.source + /|\\\(((?:(?!\\\)).)+)\\\)/.source, 'g');
 /** Marks where equation N goes. Private-use characters, which ordinary text does not contain. */
 export const MATH_MARK = /\uE000(\d+)\uE001/g;
 
@@ -77,7 +78,9 @@ function outsideCode(text: string, change: (part: string) => string): string {
 /** Takes the inline equations out of a piece of text. */
 export function takeMath(source: string): Cell {
   const math: MathPart[] = [];
-  const text = outsideCode(source.replace(/[\uE000\uE001]/g, ''), (part) => part.replace(MATH, (whole, skip: string | undefined, display?: string, inline?: string, parens?: string) => {
+  // Without a closing delimiter each opening parenthesis would retry the entire remaining line.
+  const pattern = source.includes('\\)') ? MATH : DOLLAR_MATH;
+  const text = outsideCode(source.replace(/[\uE000\uE001]/g, ''), (part) => part.replace(pattern, (whole, skip: string | undefined, display?: string, inline?: string, parens?: string) => {
     if (skip) return whole;
     math.push({ tex: (display ?? inline ?? parens ?? '').trim(), display: display !== undefined });
     return `\uE000${math.length - 1}\uE001`;
@@ -102,6 +105,7 @@ export function researchSegments(source: string): ResearchSegment[] {
   let plain: string[] = [];
   const flush = () => { if (plain.some((line) => line.trim())) segments.push({ kind: 'text', source: plain.join('\n').replace(/^\n+|\n+$/g, '') }); plain = []; };
   const add = (kind: ResearchSegment['kind'], end: number) => { flush(); segments.push({ kind, source: lines.slice(i, end).join('\n') }); i = end; };
+  const exhausted = new Set<string>();
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;
@@ -115,7 +119,14 @@ export function researchSegments(source: string): ResearchSegment[] {
     if (opener) {
       const closer = opener === '$$' ? '$$' : '\\]';
       const first = line.trim().slice(2);
-      const end = first.trimEnd().endsWith(closer) ? i : first.includes(closer) ? -1 : lines.findIndex((next, at) => at > i && next.trimEnd().endsWith(closer));
+      let end = first.endsWith(closer) ? i : -1;
+      // Scan only the remaining lines, once per block or unmatched delimiter.
+      if (end < 0 && !first.includes(closer) && !exhausted.has(closer)) {
+        for (let at = i + 1; at < lines.length; at += 1) {
+          if (lines[at]!.trimEnd().endsWith(closer)) { end = at; break; }
+        }
+        if (end < 0) exhausted.add(closer);
+      }
       if (end >= 0 && texOf(lines.slice(i, end + 1).join('\n'))) { add('math', end + 1); continue; }
     }
     if (line.includes('|') && DIVIDER.test(lines[i + 1] ?? '')) {

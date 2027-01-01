@@ -19,7 +19,8 @@ export interface TreeDiff {
 
 /** Diff between two tree-ish objects, limited to (and relative to) the agent's folder. */
 export async function treeDiff(cwd: string, base: string, head: string): Promise<TreeDiff> {
-  const result = await runGit(cwd, ['diff', ...SAFE_DIFF, '-M', '--relative', base, head, '--', '.'], true, { maxBuffer: DIFF_BUFFER });
+  // Compare the two stored trees without consulting the working tree or its clean filters.
+  const result = await runGit(cwd, ['diff-tree', '-r', '-p', ...SAFE_DIFF, '-M', '--relative', base, head, '--', '.'], true, { maxBuffer: DIFF_BUFFER });
   if (result.code !== 0 && !result.overflow) throw new Error(result.stderr.trim().split('\n')[0] || 'git diff failed');
   return { files: parseUnifiedDiff(result.stdout), truncated: result.overflow };
 }

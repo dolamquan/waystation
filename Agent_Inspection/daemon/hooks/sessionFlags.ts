@@ -10,6 +10,8 @@ function assertSafe(sessionId: string): void {
 
 /** File-based flags the hook script reads without talking to the daemon (keeps the hook fast path cheap). */
 export class SessionFlags {
+  private lastTicketTime = 0;
+
   constructor(private readonly towerHome: string = paths.towerHome) {}
 
   isIntercepting(sessionId: string): boolean {
@@ -70,7 +72,9 @@ export class SessionFlags {
     assertSafe(sessionId);
     const dir = inboxDir(this.towerHome, sessionId);
     mkdirSync(dir, { recursive: true });
-    const name = `${String(Date.now()).padStart(15, '0')}-${randomBytes(4).toString('hex')}`;
+    // Readers sort by filename. Preserve insertion order even within one clock tick.
+    this.lastTicketTime = Math.max(Date.now(), this.lastTicketTime + 1);
+    const name = `${String(this.lastTicketTime).padStart(15, '0')}-${randomBytes(4).toString('hex')}`;
     const tmp = join(dir, `${name}.tmp`);
     writeFileSync(tmp, JSON.stringify(text));
     renameSync(tmp, join(dir, `${name}.json`));

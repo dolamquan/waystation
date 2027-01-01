@@ -84,11 +84,11 @@ const FILTER_KEY = /^filter\.(.+)\.(clean|smudge|process|required)$/i;
  * config. Reading the config runs nothing; git skips a driver whose clean, smudge and process are empty.
  */
 export async function noFilterConfig(cwd: string): Promise<string[]> {
-  const listed = await runGit(cwd, ['config', '--get-regexp', '^filter\\.'], false);
-  if (listed.code !== 0 && listed.code !== 1) throw new UnsafeGitConfigError('Could not read this repository’s git config.');
+  // Ask only for keys. A driver name can contain spaces and values may span lines.
+  const listed = await runGit(cwd, ['config', '--null', '--name-only', '--list'], false);
+  if (listed.code !== 0 || listed.overflow) throw new UnsafeGitConfigError('Could not read this repository’s git config.');
   const names = new Set<string>();
-  for (const line of listed.stdout.split('\n')) {
-    const key = line.split(/\s/, 1)[0] ?? '';
+  for (const key of listed.stdout.split('\0')) {
     const match = FILTER_KEY.exec(key);
     if (match) names.add(match[1]);
   }

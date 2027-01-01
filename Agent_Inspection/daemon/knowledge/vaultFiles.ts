@@ -101,7 +101,10 @@ async function contentsOf(root: string): Promise<string[]> {
 async function copyThenRemove(from: string, to: string): Promise<boolean> {
   await mkdir(to);
   try {
-    await cp(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    // Node 24 rejects an existing destination with errorOnExist, even for the directory we just reserved.
+    for (const entry of await readdir(from)) {
+      await cp(join(from, entry), join(to, entry), { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    }
     if ((await contentsOf(from)).join('\n') !== (await contentsOf(to)).join('\n')) fail('The copy did not match the original, so the vault stays where it was.');
   } catch (error) {
     // `to` was made here a moment ago, so it holds nothing but the unfinished copy.

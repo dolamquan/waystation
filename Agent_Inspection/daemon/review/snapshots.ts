@@ -84,7 +84,7 @@ export async function snapshotTree(cwd: string): Promise<string> {
     const config = await noFilterConfig(root);
     const added = await runGit(root, ['add', '-A', '--', '.'], true, { indexFile, maxBuffer: SNAPSHOT_BUFFER, config });
     if (added.code !== 0) throw new SnapshotError(`Could not record the working tree: ${added.stderr.trim().split('\n')[0] || 'git add failed'}`);
-    const tree = await runGit(root, ['write-tree'], true, { indexFile });
+    const tree = await runGit(root, ['write-tree'], true, { indexFile, config });
     const id = tree.stdout.trim();
     if (tree.code !== 0 || !isTreeId(id)) throw new SnapshotError('Could not record the working tree.');
     return id;
