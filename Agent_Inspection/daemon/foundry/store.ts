@@ -3,14 +3,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import type { PlanLimit } from '../usage/windowTypes.ts';
 import { isArchived, isSettled } from './archive.ts';
+import { MAX_LESSONS, findSame, surplus, tidy, type Lesson } from './lessons.ts';
 import { LOCKED, advanceMerge, assessed, changeRepo, newRepoState, type MergeEvent, type MergeRecord, type RepoAction, type RepoState } from './merge.ts';
-import { InvalidTransition, approvalHash, newIdea, newTicket, transition, upgrade, type Ticket, type TicketEvent, type TicketInput, type TicketStatus } from './pipeline.ts';
+import { InvalidTransition, approvalHash, newIdea, newTicket, transition, upgrade, type Difficulty, type Ticket, type TicketEvent, type TicketInput, type TicketStatus } from './pipeline.ts';
 
 export interface RunRecord {
   readonly id: number;
   readonly ticketId: number;
   readonly stage: string;
   readonly vendor: string | null;
+  /** The model Foundry asked for. Null when the agent chose, or for runs from before this was kept. */
+  readonly model: string | null;
   readonly status: 'running' | 'ok' | 'failed' | 'interrupted' | 'cancelled';
   readonly detail: string;
   readonly startedAt: number;
@@ -39,6 +42,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS merges (ticketId INTEGER PRIMARY KEY REFERENCES tickets(id), doc TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS repo_state (repo TEXT PRIMARY KEY, doc TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS archived (ticketId INTEGER PRIMARY KEY REFERENCES tickets(id), at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS lessons (id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL, text TEXT NOT NULL, by TEXT NOT NULL, ticketId INTEGER, at INTEGER NOT NULL);
 `;
 const BUSY_TIMEOUT_MS = 5_000;
 const MAX_DETAIL = 2_000;
@@ -69,6 +73,13 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;`);
     this.db.exec(SCHEMA);
+    this.addModelColumn();
+  }
+
+  /** For data from before runs kept their model. Waystation and Foundry can both get here at once. */
+  private addModelColumn(): void {
+    const exists = (): boolean => this.db.prepare('PRAGMA table_info(runs)').all().some(column => column.name === 'model');
+    if (!exists()) this.atomically(() => { if (!exists()) this.db.exec('ALTER TABLE runs ADD COLUMN model TEXT'); });
   }
 
   close(): void { this.db.close(); }
@@ -100,10 +111,11 @@ export class Store {
     if ((event.kind === 'steer' || event.kind === 'take_over') && ticket.status === 'done') this.refuseIfMerged(ticket, event.kind);
     const next = this.save(transition(ticket, event, now));
     this.record(ticket.id, event.kind, detailOf(event), now);
+    if (event.kind === 'accept') this.learnFrom(next, now);
     return next;
   }
 
-  addTicket(input: TicketInput, now: number): Ticket {
+  addTicket(input: TicketInput & { readonly difficulty?: Difficulty }, now: number): Ticket {
     return this.atomically(() => this.insert(newTicket(input, now), now));
   }
 
@@ -189,6 +201,44 @@ export class Store {
     });
   }
 
+  // Lessons
+
+  lessons(repo?: string): Lesson[] {
+    const rows = repo === undefined ? this.db.prepare('SELECT * FROM lessons ORDER BY id').all() : this.db.prepare('SELECT * FROM lessons WHERE repo = ? ORDER BY id').all(repo);
+    return rows as unknown as Lesson[];
+  }
+
+  private learn(repo: string, raw: string, by: Lesson['by'], ticketId: number | null, now: number): boolean {
+    const text = tidy(raw);
+    if (!text) return false;
+    const before = this.lessons(repo);
+    const known = findSame(before, text);
+    // The owner's word counts for more: it reaches the reviewer and is never dropped.
+    if (known && known.by === 'agent' && by === 'you') this.forget(known.id);
+    else if (known) return false;
+    if (before.filter(lesson => lesson.by === 'you').length >= MAX_LESSONS) {
+      if (by === 'agent') return false;
+      throw new InvalidTransition(`This repo already has ${MAX_LESSONS} lessons from you. Forget one first.`);
+    }
+    this.db.prepare('INSERT INTO lessons (repo, text, by, ticketId, at) VALUES (?, ?, ?, ?, ?)').run(repo, text, by, ticketId, now);
+    surplus(this.lessons(repo)).forEach(lesson => this.forget(lesson.id));
+    return true;
+  }
+
+  /** What an agent learned counts only once the owner accepted its work. Until then it is only the agent's word. */
+  private learnFrom(ticket: Ticket, now: number): void {
+    const { id, repo, lesson } = ticket;
+    if (!lesson) return;
+    if (this.learn(repo, lesson, 'agent', id, now)) this.record(id, 'learned', lesson, now);
+    // Used up, so a lesson the owner forgets does not come back with the ticket's next change.
+    this.save({ ...ticket, lesson: null });
+  }
+
+  /** False if it is there already. */
+  addLesson(repo: string, text: string, now: number): boolean { return this.atomically(() => this.learn(repo, text, 'you', null, now)); }
+
+  forget(id: number): void { this.db.prepare('DELETE FROM lessons WHERE id = ?').run(id); }
+
   // Archive
 
   archivedTimes(): Map<number, number> {
@@ -264,7 +314,11 @@ export class Store {
     const next = advanceMerge({ record, repo: this.repoState(record.repo) }, event, now);
     this.saveMerge(next.record);
     this.saveRepo(next.repo);
+    // What was learned from work that had to be undone may be just as wrong.
+    if (next.record.status === 'reverted') this.db.prepare("DELETE FROM lessons WHERE ticketId = ? AND by = 'agent'").run(record.ticketId);
+    const justMerged = next.record.status === 'merged' && record.status !== 'merged' && record.status !== 'reverting';
     if (next.record.status !== record.status) this.record(record.ticketId, event.kind, 'note' in event ? event.note ?? '' : '', now);
+    if (justMerged) this.learnFrom(this.ticket(record.ticketId), now);
   }
 
   /** Applies what Foundry found out, unless the record moved on since. */
@@ -309,6 +363,8 @@ export class Store {
     return Number(this.db.prepare("INSERT INTO runs (ticketId, stage, vendor, status, startedAt) VALUES (?, ?, ?, 'running', ?)")
       .run(ticketId, stage, vendor, now).lastInsertRowid);
   }
+
+  recordModel(runId: number, model: string | null): void { this.db.prepare('UPDATE runs SET model = ? WHERE id = ?').run(model, runId); }
 
   endRun(id: number, status: RunRecord['status'], detail: string, now: number): void {
     this.db.prepare('UPDATE runs SET status = ?, detail = ?, endedAt = ? WHERE id = ?').run(status, detail.slice(0, MAX_DETAIL), now, id);

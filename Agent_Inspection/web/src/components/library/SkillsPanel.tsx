@@ -7,6 +7,7 @@ import { Icon } from '../Icon.tsx';
 import { Confirm } from '../Modal.tsx';
 import { PanelEmpty } from '../SectionTabs.tsx';
 import type { LibraryPanelProps } from './LibraryView.tsx';
+import { ScopeControl, ScopeTag, useScopes } from './ScopeControl.tsx';
 
 type SourceFilter = 'all' | 'waystation' | 'user' | 'plugin';
 
@@ -47,6 +48,7 @@ export function SkillsPanel({ notify }: LibraryPanelProps) {
   const [filter, setFilter] = useState<SourceFilter>('all');
   const [selection, setSelection] = useState<Selection>();
   const [deleting, setDeleting] = useState<LibrarySkill>();
+  const { scopes, save: saveScope, forget: forgetScope } = useScopes('skill', notify);
 
   const load = useCallback(async () => {
     try {
@@ -92,6 +94,7 @@ export function SkillsPanel({ notify }: LibraryPanelProps) {
     try {
       await skillsApi.remove(skill.id);
       notify(`Deleted ${skill.name}`);
+      forgetScope(skill.id);
       if (selection?.mode === 'open' && selection.skill.id === skill.id) setSelection(undefined);
       await load();
     } catch (err) {
@@ -132,7 +135,7 @@ export function SkillsPanel({ notify }: LibraryPanelProps) {
             {group.skills.map((skill) => (
               <li key={skill.id} className={`skills-row${skill.id === selectedId ? ' skills-row-on' : ''}`}>
                 <button className="skills-row-open" onClick={() => void open(skill.id)} aria-current={skill.id === selectedId ? 'true' : undefined}>
-                  <strong>{skill.name}</strong>
+                  <strong>{skill.name}<ScopeTag scope={scopes?.[skill.id]} /></strong>
                   <small>{skill.description || 'No description'}</small>
                 </button>
                 {skill.editable && (
@@ -149,6 +152,9 @@ export function SkillsPanel({ notify }: LibraryPanelProps) {
           {!selection && <PanelEmpty icon="skill" title="No skill open"><p>Select one to read its instructions. Your own skills can be edited; plugin skills can be duplicated and changed.</p></PanelEmpty>}
           {selection?.mode === 'new' && (
             <SkillForm key="new" onCancel={() => setSelection(undefined)} onSaved={(skill) => void saved(skill, `Created ${skill.name}`)} notify={notify} />
+          )}
+          {selection?.mode === 'open' && !selection.skill.source.startsWith('plugin:') && (
+            <ScopeControl key={`scope-${selection.skill.id}`} id={selection.skill.id} scopes={scopes} onSave={saveScope} notify={notify} />
           )}
           {selection?.mode === 'open' && selection.skill.editable && (
             <SkillForm key={selection.skill.id} skill={selection.skill} onCancel={() => setSelection(undefined)} onSaved={(skill) => void saved(skill, `Saved ${skill.name}`)} notify={notify} />
@@ -217,6 +223,7 @@ function SkillForm({ skill, onSaved, onCancel, notify }: SkillFormProps) {
       <label>Instructions (Markdown)
         <textarea className="text-input skills-body" value={body} onChange={(e) => setBody(e.target.value)} rows={16} required spellCheck={false} placeholder={'# How to …\n\n1. …'} />
       </label>
+      {!skill && <p className="skills-hint">Once it is created you can choose which agents get it.</p>}
       <div className="skills-form-actions">
         <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
         <button type="submit" className="btn btn-go" disabled={busy}>{busy ? 'Saving…' : skill ? 'Save changes' : 'Create skill'}</button>

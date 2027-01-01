@@ -15,7 +15,7 @@ export const EVENTS: Record<string, string> = {
   steer: 'You asked for a change', take_over: 'You took over', handed_over: 'Ready for you on its branch', hand_back: 'You handed it back', collected: 'Your work was taken in', nothing_new: 'Nothing to take back yet',
   assessed: 'Judged', merge: 'You approved the merge', decline: 'You left the merge to yourself', merged: 'Merged', merged_elsewhere: 'Merged outside Foundry', merge_failed: 'Not merged', merge_error: 'Not merged',
   main_broken: 'Main broke', revert: 'You asked to undo the merge', reverted: 'Merge undone', revert_failed: 'Could not undo the merge',
-  stop: 'Stopped by you', retry: 'Queued again', ok: 'Finished', failed: 'Failed', interrupted: 'Interrupted', cancelled: 'Cancelled',
+  learned: 'Learned something for next time', stop: 'Stopped by you', retry: 'Queued again', ok: 'Finished', failed: 'Failed', interrupted: 'Interrupted', cancelled: 'Cancelled',
 };
 export const isProblem = (kind: string): boolean => ['checks_failed', 'stage_failed', 'block', 'failed', 'interrupted', 'merge_failed', 'merge_error', 'main_broken', 'revert_failed'].includes(kind);
 

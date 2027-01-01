@@ -30,7 +30,7 @@ export type Log = (message: string, fields?: Record<string, unknown>) => void;
 
 export interface DispatcherDeps {
   readonly store: Store;
-  readonly stages: Omit<StageContext, 'recordPush' | 'recordUsage' | 'recordProgress'>;
+  readonly stages: Omit<StageContext, 'recordPush' | 'recordUsage' | 'recordProgress' | 'recordModel' | 'lessonsFor'>;
   readonly vendors: ReadonlyMap<VendorName, Vendor>;
   readonly log: Log;
   /** While true, nothing new starts. */
@@ -65,6 +65,8 @@ export class Dispatcher {
       sandbox: stages.sandbox, publisherFor: stages.publisherFor, now: stages.now, recordPush: (id, sha) => store.recordPush(id, sha),
       recordUsage: (vendor, limits) => this.noteUsage(vendor, limits),
       recordProgress: (from, work) => store.recordProgress(from, work),
+      recordModel: (runId, model) => store.recordModel(runId, model),
+      lessonsFor: repo => store.lessons(repo),
     };
     this.merger = new Merger(store, this.context, deps.log);
   }

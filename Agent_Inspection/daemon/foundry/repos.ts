@@ -1,8 +1,8 @@
 import { existsSync, renameSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join } from 'node:path';
-import { isSeq, parseDocument } from 'yaml';
+import { isSeq, parseDocument, type Document } from 'yaml';
 import { z } from 'zod';
-import { ConfigError, SAFE_REF, parseConfig } from './config.ts';
+import { ConfigError, SAFE_REF, loadConfig, parseConfig } from './config.ts';
 import { run } from './proc.ts';
 import { Store } from './store.ts';
 
@@ -41,6 +41,26 @@ function freeName(path: string, taken: readonly string[]): string {
   return free;
 }
 
+/** Changes config.yml without losing the owner's comments. A change that would break it is refused. */
+export function editConfig(home: string, change: (document: Document) => void): void {
+  const file = join(home, 'config.yml');
+  const document = parseDocument(readFileSync(file, 'utf8'));
+  parseConfig(document.toString(), file);
+  change(document);
+  const text = document.toString();
+  parseConfig(text, file);
+  writeFileSync(`${file}.new`, text);
+  renameSync(`${file}.new`, file);
+}
+
+export function saveRepo(home: string, repo: object, { setup, check }: { readonly setup: string; readonly check: string }): void {
+  const entry = { ...repo, ...(check ? { rules: { ...(setup ? { setup } : {}), checks: [{ name: 'check', run: check }] } } : {}) };
+  editConfig(home, document => {
+    if (isSeq(document.get('repos'))) document.addIn(['repos'], document.createNode(entry));
+    else document.set('repos', [entry]);
+  });
+}
+
 export async function addRepo(home: string, raw: unknown): Promise<string> {
   const parsed = inputSchema.safeParse(raw);
   if (!parsed.success) throw new ConfigError(parsed.error.issues[0]?.message ?? 'Give the folder of a git repo.');
@@ -55,23 +75,12 @@ export async function addRepo(home: string, raw: unknown): Promise<string> {
     throw new ConfigError('Give the command that checks the work, such as "npm test".');
   }
 
-  const file = join(home, 'config.yml');
-  const document = parseDocument(readFileSync(file, 'utf8'));
-  const { repos } = parseConfig(document.toString(), file);
+  const { repos } = loadConfig(home);
   const remote = root.replaceAll('\\', '/');
   const existing = repos.find(repo => repo.remote?.toLowerCase() === remote.toLowerCase());
   if (existing) throw new ConfigError(`That repo is already here as ${existing.name}.`);
   // A name that old tickets still use would point them at this repo.
   const name = freeName(root, [...repos.map(repo => repo.name), ...namesInUse(home)]);
-  const entry = {
-    name, remote, base, publish: 'branch',
-    ...(check ? { rules: { ...(setup ? { setup } : {}), checks: [{ name: 'check', run: check }] } } : {}),
-  };
-  if (isSeq(document.get('repos'))) document.addIn(['repos'], document.createNode(entry));
-  else document.set('repos', [entry]);
-  const text = document.toString();
-  parseConfig(text, file);
-  writeFileSync(`${file}.new`, text);
-  renameSync(`${file}.new`, file);
+  saveRepo(home, { name, remote, base, publish: 'branch' }, { setup, check });
   return name;
 }

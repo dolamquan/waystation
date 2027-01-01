@@ -39,8 +39,9 @@ export interface AgentDeployment extends DeploymentSummary { definition: Archite
 export interface ConversationMessage { id: string; role: 'user' | 'assistant'; text: string; ts: number; runId: string; replyToRunId?: string }
 export interface AgentConversationRecord { id: string; deploymentId: string; project: string; title: string; createdAt: number; updatedAt: number; messages: ConversationMessage[] }
 /** `follow: 'production'` (default for new triggers) runs whichever version is in production; `pinned` always runs `deploymentId`. */
-export const TRIGGER_KINDS = ['interval', 'webhook', 'event', 'telegram', 'slack'] as const;
+export const TRIGGER_KINDS = ['interval', 'webhook', 'app', 'event', 'telegram', 'slack'] as const;
 export type TriggerKind = typeof TRIGGER_KINDS[number];
+/** An `app` trigger is a key for another application: each request carries its own question and gets the answer back. */
 /** Chat triggers take each task from an incoming message and reply in the same chat. */
 export const CHAT_TRIGGER_KINDS: readonly TriggerKind[] = ['telegram', 'slack'];
 export const TRIGGER_EVENTS = ['git_commit', 'agent_finished', 'overnight_finished'] as const;
@@ -54,6 +55,8 @@ export interface AgentTrigger { id: string; deploymentId: string; name: string; 
 export interface RunExecution {
   environment: AgentEnvironment; history: { role: 'user' | 'assistant'; content: string }[];
   deploymentId: string; deploymentVersion: number; conversationId?: string; source: 'chat' | 'api' | 'interval' | 'webhook' | 'event' | 'mcp' | 'experiment';
+  /** The app key that started this run; only that key may read it back. */
+  triggerId?: string;
   experimentId?: string; evaluationScope?: string; skipDelivery?: boolean;
 }
 export interface AgentPlatformState { environments: AgentEnvironment[]; deployments: DeploymentSummary[]; capabilities: AgentCapability[]; connections: ServiceConnection[] }

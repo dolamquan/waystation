@@ -16,7 +16,7 @@ export interface AuditEntry {
 /** Tables holding one JSON document per row. A closed set: the name is interpolated into SQL. */
 export type RecordTable =
   | 'connector_accounts' | 'connector_grants' | 'connector_approvals'
-  | 'templates' | 'schedules' | 'context_docs' | 'mcp_servers' | 'plugin_prefs' | 'notify_channels' | 'notifications'
+  | 'templates' | 'schedules' | 'context_docs' | 'library_scopes' | 'mcp_servers' | 'plugin_prefs' | 'notify_channels' | 'notifications'
   | 'message_queue' | 'session_history' | 'completion_reviews' | 'discovery_rules' | 'provider_usage' | 'provider_usage_totals'
   | 'channels' | 'factory_definitions' | 'factory_items' | 'canvas_tiles' | 'architecture_documents' | 'brain_connections' | 'architecture_credentials' | 'agent_memory_records' | 'agent_runs' | 'agent_capabilities' | 'agent_service_connections' | 'agent_environments' | 'agent_deployments' | 'agent_conversations' | 'agent_triggers' | 'agent_chat_links' | 'agent_trace_events' | 'agent_secrets' | 'agent_datasets' | 'agent_evaluators' | 'agent_experiments' | 'agent_sandboxes' | 'agent_release_policies' | 'settings' | 'remote_devices' | 'sketch_boards'
   | 'review_snapshots' | 'review_comments' | 'review_state' | 'review_reviewers' | 'review_history' | 'review_holds'
@@ -24,7 +24,7 @@ export type RecordTable =
 
 const RECORD_TABLES: readonly RecordTable[] = [
   'connector_accounts', 'connector_grants', 'connector_approvals',
-  'templates', 'schedules', 'context_docs', 'mcp_servers', 'plugin_prefs', 'notify_channels', 'notifications',
+  'templates', 'schedules', 'context_docs', 'library_scopes', 'mcp_servers', 'plugin_prefs', 'notify_channels', 'notifications',
   'message_queue', 'session_history', 'completion_reviews', 'discovery_rules', 'provider_usage', 'provider_usage_totals',
   'channels', 'factory_definitions', 'factory_items', 'canvas_tiles', 'architecture_documents', 'brain_connections', 'architecture_credentials', 'agent_memory_records', 'agent_runs', 'agent_capabilities', 'agent_service_connections', 'agent_environments', 'agent_deployments', 'agent_conversations', 'agent_triggers', 'agent_chat_links', 'agent_trace_events', 'agent_secrets', 'agent_datasets', 'agent_evaluators', 'agent_experiments', 'agent_sandboxes', 'agent_release_policies', 'settings', 'remote_devices', 'sketch_boards',
   'review_snapshots', 'review_comments', 'review_state', 'review_reviewers', 'review_history', 'review_holds',

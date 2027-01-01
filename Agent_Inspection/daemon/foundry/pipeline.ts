@@ -38,12 +38,17 @@ export interface TicketInput {
   readonly acceptance: readonly string[];
 }
 
+/** How strong a model the work needs. Null when nobody said. */
+export type Difficulty = 'simple' | 'normal' | 'hard' | null;
+
 export interface PlannedTicket {
   readonly title: string;
   readonly body: string;
   readonly acceptance: readonly string[];
   /** 1-based position of the earlier ticket in the plan whose work this one builds on. */
   readonly after: number | null;
+  /** Missing in plans from before this was asked. */
+  readonly difficulty?: Difficulty;
 }
 export interface Plan { readonly spec: string; readonly outOfScope: readonly string[]; readonly tickets: readonly PlannedTicket[] }
 
@@ -56,6 +61,9 @@ export interface Ticket extends TicketInput {
   /** The idea a ticket came from, and the ticket whose finished work it starts from. */
   readonly parent: number | null;
   readonly after: number | null;
+  readonly difficulty: Difficulty;
+  /** What an agent learned from being corrected. Remembered once the owner accepted the work: the plan is approved, or the work is merged. */
+  readonly lesson: string | null;
   readonly status: TicketStatus;
   /** Goes up whenever the owner redirects the ticket, so results from an older run can be told apart. */
   readonly epoch: number;
@@ -87,11 +95,11 @@ export interface Ticket extends TicketInput {
 
 export type TicketEvent =
   | { readonly kind: 'approve'; readonly hash: string }
-  | { readonly kind: 'built'; readonly sha: string; readonly base: string; readonly main?: string; readonly summary: string; readonly by?: string }
+  | { readonly kind: 'built'; readonly sha: string; readonly base: string; readonly main?: string; readonly summary: string; readonly by?: string; readonly lesson?: string }
   | { readonly kind: 'needs_decision'; readonly question: Question; readonly sha: string | null; readonly base: string; readonly main?: string; readonly by?: string }
   | { readonly kind: 'asked'; readonly questions: readonly Question[] }
   | { readonly kind: 'answers'; readonly texts: readonly string[] }
-  | { readonly kind: 'proposed'; readonly plan: Plan }
+  | { readonly kind: 'proposed'; readonly plan: Plan; readonly lesson?: string }
   | { readonly kind: 'revise'; readonly text: string }
   | { readonly kind: 'accept'; readonly hash: string }
   | { readonly kind: 'checks_passed' }
@@ -147,7 +155,7 @@ const ALLOWED: Readonly<Record<TicketEvent['kind'], readonly TicketStatus[]>> = 
 };
 
 const NEW = {
-  kind: 'ticket', questions: [], plan: null, parent: null, after: null, epoch: 0, approvedHash: null, candidate: null, base: null, main: null,
+  kind: 'ticket', questions: [], plan: null, parent: null, after: null, difficulty: null, lesson: null, epoch: 0, approvedHash: null, candidate: null, base: null, main: null,
   summary: '', authors: [], review: null, feedback: null, question: null, decisions: [], repairs: 0, failures: 0, notBefore: 0, reason: null, pushedSha: null, prUrl: null,
 } as const;
 
@@ -155,7 +163,7 @@ const NEW = {
 export const upgrade = (doc: Partial<Ticket>): Ticket => ({ ...NEW, ...doc }) as Ticket;
 
 
-export function newTicket(input: TicketInput, now: number): Omit<Ticket, 'id'> {
+export function newTicket(input: TicketInput & { readonly difficulty?: Difficulty }, now: number): Omit<Ticket, 'id'> {
   return {
     ...NEW, ...input, status: 'draft', createdAt: now, updatedAt: now,
   };
@@ -228,7 +236,7 @@ function apply(ticket: Ticket, event: TicketEvent, now: number): Partial<Ticket>
       return { status: 'build', approvedHash: event.hash };
     }
     case 'built':
-      return { status: 'check', candidate: event.sha, base: event.base, main: event.main ?? event.base, summary: event.summary, authors: authorsAfter(ticket, event.by), feedback: null, failures: 0, reason: null };
+      return { status: 'check', candidate: event.sha, base: event.base, main: event.main ?? event.base, summary: event.summary, authors: authorsAfter(ticket, event.by), lesson: event.lesson ?? ticket.lesson, feedback: null, failures: 0, reason: null };
     case 'needs_decision':
       return { status: 'needs_answer', question: event.question, candidate: event.sha, authors: authorsAfter(ticket, event.by), base: event.base, main: event.main ?? event.base, failures: 0, reason: null };
     case 'asked':
@@ -239,7 +247,7 @@ function apply(ticket: Ticket, event: TicketEvent, now: number): Partial<Ticket>
       return { status: 'refine', epoch: ticket.epoch + 1, questions: [], decisions: [...ticket.decisions, ...answered] };
     }
     case 'proposed':
-      return { status: 'proposed', plan: event.plan, failures: 0, reason: null };
+      return { status: 'proposed', plan: event.plan, lesson: event.lesson ?? ticket.lesson, failures: 0, reason: null };
     case 'revise':
       return { status: 'refine', epoch: ticket.epoch + 1, decisions: [...ticket.decisions, { question: 'What should change in the plan?', answer: event.text }] };
     case 'accept':
@@ -295,7 +303,7 @@ function apply(ticket: Ticket, event: TicketEvent, now: number): Partial<Ticket>
       if (!isApproved(ticket)) throw new InvalidTransition(`Ticket ${ticket.id} needs approval before it can run.`);
       return {
         status: 'build', epoch: ticket.epoch + 1, repairs: 0, failures: 0, notBefore: 0, reason: null, question: null,
-        ...(event.fresh ? { after: null, base: null, main: null, candidate: null, feedback: null, review: null, authors: [] } : {}),
+        ...(event.fresh ? { after: null, base: null, main: null, candidate: null, feedback: null, lesson: null, review: null, authors: [] } : {}),
       };
     case 'stop':
       return { status: 'stopped', epoch: ticket.epoch + 1 };

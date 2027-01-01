@@ -1,5 +1,6 @@
 import type { PaperResult } from '../../shared/research.ts';
 import { LibraryInputError } from '../library/types.ts';
+import { guardedFetch } from '../library/guardedFetch.ts';
 import { assertResolvedHostAllowed } from '../library/urlGuard.ts';
 import { decodeEntities } from './extract.ts';
 
@@ -64,7 +65,7 @@ async function readCapped(response: Response, max: number): Promise<Uint8Array> 
 }
 
 /** Redirects are followed by hand so every hop is checked against private and loopback addresses. */
-export async function download(startUrl: string, send: Fetcher = fetch, max = MAX_SOURCE_BYTES, accept = 'application/pdf,text/html;q=0.9,text/plain;q=0.8,*/*;q=0.5'): Promise<Download> {
+export async function download(startUrl: string, send: Fetcher = guardedFetch, max = MAX_SOURCE_BYTES, accept = 'application/pdf,text/html;q=0.9,text/plain;q=0.8,*/*;q=0.5'): Promise<Download> {
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   let url: URL;
   try { url = new URL(startUrl); } catch { throw new LibraryInputError('That link is not valid.'); }
@@ -113,14 +114,14 @@ async function arxiv(params: Record<string, string>, send: Fetcher): Promise<Pap
   return parseArxivFeed(Buffer.from(bytes).toString('utf8'));
 }
 
-export async function searchPapers(raw: unknown, send: Fetcher = fetch): Promise<PaperResult[]> {
+export async function searchPapers(raw: unknown, send: Fetcher = guardedFetch): Promise<PaperResult[]> {
   const words = (typeof raw === 'string' ? raw : '').match(/[\p{L}\p{N}][\p{L}\p{N}.-]*/gu)?.slice(0, 12) ?? [];
   if (!words.length) throw new LibraryInputError('Enter something to search for.');
   return arxiv({ search_query: words.map((word) => `all:"${word}"`).join(' AND '), sortBy: 'relevance', max_results: String(SEARCH_LIMIT) }, send);
 }
 
 /** Title, authors and year of an arXiv paper; undefined when arXiv does not answer (the paper is still added). */
-export async function arxivDetails(id: string, send: Fetcher = fetch): Promise<PaperResult | undefined> {
+export async function arxivDetails(id: string, send: Fetcher = guardedFetch): Promise<PaperResult | undefined> {
   try { return (await arxiv({ id_list: id }, send))[0]; }
   catch (error) { console.error('[research] arXiv details unavailable:', (error as Error).message); return undefined; }
 }

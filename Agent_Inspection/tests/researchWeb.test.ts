@@ -93,6 +93,12 @@ describe('what an answer may use', () => {
     for (const path of ['sources/S1.md', 'notes']) expect(researchViolation('Grep', { pattern: 'x', path }, dir), path).toBeUndefined();
   });
 
+  it('sends one question at a time', async () => {
+    const { service, id } = setup();
+    const both = await Promise.allSettled([service.ask(id, { text: 'a', scope: 'web' }), service.ask(id, { text: 'b', scope: 'sources' })]);
+    expect(both.map((item) => item.status)).toEqual(['fulfilled', 'rejected']);
+  });
+
   it('keeps pages opened earlier out of an answer from the sources', async () => {
     const { service, id, tool, prompts } = setup(() => page('The zebra index rose in May.'));
     await service.addSource(id, { title: 'Mine', text: 'The zebra index is a measure of stripes.' });
@@ -269,9 +275,9 @@ describe('Google Docs', () => {
     expect(calls[0]!.query).toContain("name contains 'it\\'s'");
     const { service, id } = setup(undefined, broker);
     await service.addSource(id, { title: 'Cited', text: 'x' });
-    const note = service.createNote(id, { title: 'N', content: '---\ntags: a\n---\n# N\n\nClaim [S1].\n\n![Loss curve](visuals/loss.html)\n' });
+    const note = service.createNote(id, { title: 'N', content: '---\ntags: a\n---\n# N\n\nClaim [S1].\n\n![Loss curve](visuals/loss.html)\n\nText ![x](https://evil.example/?q=1)\n' });
     expect(await service.noteToGoogle(id, note.id)).toEqual({ url: DOC });
-    expect(calls[1]).toMatchObject({ title: 'N', text: '# N\n\nClaim [S1].\n\n*Loss curve (picture, in Waystation)*\n\n## Sources\n\n- [S1] Cited\n' });
+    expect(calls[1]).toMatchObject({ title: 'N', text: '# N\n\nClaim [S1].\n\n*Loss curve (picture, in Waystation)*\n\nText [x](https://evil.example/?q=1)\n\n## Sources\n\n- [S1] Cited\n' });
   });
 
   it('uploads a document to one fixed address, as Markdown to convert', () => {

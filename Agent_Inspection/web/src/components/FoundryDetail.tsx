@@ -20,6 +20,7 @@ function Facts({ card, detail, running, onSelect }: { readonly card: FoundryCard
     <dt>First started</dt><dd>{when(card.startedAt)}</dd>
     <dt>Finished</dt><dd>{when(card.finishedAt)}{card.finishedAt && card.startedAt ? ` (${duration(card.finishedAt - card.startedAt)} after it started)` : ''}</dd>
     <dt>Agents used</dt><dd>{card.vendors.map(agentName).join(', ') || 'None yet'}</dd>
+    {card.difficulty && <><dt>Difficulty</dt><dd>{card.difficulty[0]!.toUpperCase() + card.difficulty.slice(1)}</dd></>}
     {!idea && <><dt>Repairs</dt><dd>{card.repairs}</dd></>}
     {card.parent !== null && <><dt>From idea</dt><dd><TicketLink id={card.parent} onSelect={onSelect} /></dd></>}
     {detail.after !== null && <><dt>Builds on</dt><dd><TicketLink id={detail.after} onSelect={onSelect} />. Merge that one first.</dd></>}
@@ -73,7 +74,7 @@ function Runs({ runs, everyMs }: { readonly runs: readonly FoundryRun[]; readonl
   if (!runs.length) return <p>No runs yet.</p>;
   return <>
     <ul className="foundry-runs">{runs.map((run) => <li key={run.id}>
-      <span>{STAGE_NAME[run.stage] ?? run.stage}{run.vendor ? ` by ${agentName(run.vendor)}` : ''} · {when(run.startedAt)}{run.endedAt ? ` · ${duration(run.endedAt - run.startedAt)}` : ''}</span>
+      <span>{STAGE_NAME[run.stage] ?? run.stage}{run.vendor ? ` by ${agentName(run.vendor)}${run.model ? ` (${run.model})` : ''}` : ''} · {when(run.startedAt)}{run.endedAt ? ` · ${duration(run.endedAt - run.startedAt)}` : ''}</span>
       <span className={isProblem(run.status) ? 'foundry-bad' : undefined}>{run.status === 'running' ? 'Running' : EVENTS[run.status] ?? run.status}
         {run.hasLog && <> · <button className="foundry-link" aria-pressed={shown?.id === run.id} onClick={() => setPicked(run.id)}>Show activity</button></>}</span>
       {run.detail && <small>{EVENTS[run.detail] ?? run.detail}</small>}

@@ -65,7 +65,8 @@ function withoutPictures(content: string): string {
   for (const { kind, source } of researchSegments(content)) {
     if (kind === 'visual' || kind === 'image') text = text.replace(source, () => `*${/^\s*!\[(.*)\]\([^()]*\)\s*$/.exec(source)?.[1] || 'Picture'} (picture, in Waystation)*`);
   }
-  return text;
+  // A picture straight from the web would be asked for by whatever opens the copy, and its address can carry text.
+  return text.replace(/!\[([^\]\n]*)\]\((https?:[^)\s]*)\)/gi, '[$1]($2)');
 }
 
 /** Research projects: their sources, notes and conversation. A coding agent does the thinking; no API key is used. */
@@ -77,6 +78,7 @@ export class ResearchService {
   private readonly relinking = new Set<string>();
   /** Projects whose current question may use the web. Not saved: after a restart nothing may until the next question. */
   private readonly webTurns = new Set<string>();
+  private readonly asking = new Set<string>();
   readonly google: GoogleDocs;
 
   constructor(private readonly host: ResearchHost) {
@@ -354,7 +356,14 @@ export class ResearchService {
 
   // ---- conversation ----
 
+  /** One question at a time: what it may use is set before its agent is at work. */
   async ask(id: string, body: Body): Promise<void> {
+    if (this.asking.has(id)) fail('Another question is being sent. Wait for it.');
+    this.asking.add(id);
+    try { await this.send(id, body); } finally { this.asking.delete(id); }
+  }
+
+  private async send(id: string, body: Body): Promise<void> {
     const project = this.project(id);
     const files = this.files(project);
     const task = body.task === undefined ? undefined : RESEARCH_TASKS.find((item) => item.id === body.task) ?? fail('Unknown research task.');

@@ -69,6 +69,9 @@ export class AgentRuns {
     this.pump();
   }
   private records(): StoredAgentRun[] { return this.deps.store.loadRecords<StoredAgentRun>('agent_runs'); }
+  /** Whether this exact app key started the run. Unknown runs answer false, so callers cannot probe for ids. */
+  startedByTrigger(runId: string, triggerId: string): boolean { return this.deps.store.loadRecord<StoredAgentRun>('agent_runs', runId)?.execution?.triggerId === triggerId; }
+  unfinishedForTrigger(triggerId: string): number { return this.records().filter(r => r.execution?.triggerId === triggerId && running(r)).length; }
   private record(id: string): StoredAgentRun { const r = this.deps.store.loadRecord<StoredAgentRun>('agent_runs', id); if (!r) throw new LibraryInputError('Agent run not found.'); return r; }
   private public(run: StoredAgentRun): AgentRun { const { definition: _, execution: __, allowUncertainReplay: ___, activeToolOffset: ____, ...view } = run; return view; }
   /** True while any run started from this workflow is queued, running or waiting. */
@@ -138,6 +141,8 @@ export class AgentRuns {
     return this.public(run);
   }
   private pump(): void {
+    /** Deployments with an older run waiting its turn: nothing newer may start ahead of it. */
+    const held = new Set<string>();
     for (const queued of this.records().filter(r => r.status === 'queued').sort((a, b) => a.createdAt - b.createdAt)) {
       if (this.active.has(queued.id)) continue;
       if (this.active.size >= 12) break;
@@ -145,10 +150,15 @@ export class AgentRuns {
       const busy = this.records().filter(r => this.active.has(r.id));
       // Experiment cases run in their own lane so evaluating a version never queues live chat, API or trigger traffic.
       const experiment = queued.execution?.source === 'experiment'; const lane = (r: StoredAgentRun) => (r.execution?.source === 'experiment') === experiment;
-      const sameAgent = !experiment && busy.some(r => lane(r) && (queued.deploymentId ? r.deploymentId === queued.deploymentId : !r.deploymentId && r.architectureId === queued.architectureId && r.nodeId === queued.nodeId));
+      // Independent app questions to an API-only workflow may overlap. Coding agents share the project folder, so they stay one at a time.
+      const overlaps = (r: StoredAgentRun) => !!queued.execution?.triggerId && !!r.execution?.triggerId && [queued, r].every(run => workflowAgents(run.definition, run.nodeId).every(a => a.runtime?.kind === 'api'));
+      const sameAgent = !experiment && busy.some(r => lane(r) && !overlaps(r) && (queued.deploymentId ? r.deploymentId === queued.deploymentId : !r.deploymentId && r.architectureId === queued.architectureId && r.nodeId === queued.nodeId));
       const environmentRuns = env ? busy.filter(r => r.environmentId === env.id && lane(r)) : [];
       const limit = env ? Math.min(env.maxConcurrentRuns, ...environmentRuns.map(r => r.execution!.environment.maxConcurrentRuns)) : 12;
-      if (sameAgent || environmentRuns.length >= limit) continue;
+      if (!experiment && queued.deploymentId && (sameAgent || held.has(queued.deploymentId))) { held.add(queued.deploymentId); continue; }
+      // Outside questions never take the last slot, so they cannot stall everything else in the environment.
+      const appRuns = environmentRuns.filter(r => r.execution?.triggerId).length;
+      if (sameAgent || environmentRuns.length >= limit || (queued.execution?.triggerId && appRuns >= Math.max(1, limit - 1))) continue;
       const controller = new AbortController(); this.active.set(queued.id, controller);
       const job = Promise.resolve().then(() => this.execute(queued.id, controller.signal)); this.jobs.set(queued.id, job);
       void job.finally(() => { if (this.jobs.get(queued.id) === job) this.jobs.delete(queued.id); });
@@ -224,7 +234,8 @@ export class AgentRuns {
           if (delivery && typeof delivery === 'object' && 'path' in delivery) { const latest = this.record(id); if (running(latest)) { latest.artifacts = [...(latest.artifacts ?? []), { path: String(delivery.path), nodeId: node.id }]; this.save(latest); } }
         },
         remember: async (agent, memory, input, output, operationId) => {
-          const current = this.record(id); const singleAgent = workflowAgents(current.definition, current.nodeId).length === 1;
+          const current = this.record(id); if (current.execution?.triggerId) { this.updateEvent(id, 'memory', `Not saved to ${memory.name}: the question came from an application`); return; }
+          const singleAgent = workflowAgents(current.definition, current.nodeId).length === 1;
           await this.resources.memory({ ...this.context(current, signal), agentNodeId: agent.id }, memory, 'put', singleAgent ? `conversation_${current.executionKey ?? id}` : `conversation_${operationId}`, { input, output: output.slice(0, 16000) });
           this.updateEvent(id, 'memory', `Saved conversation to ${memory.name}`);
         },
@@ -256,7 +267,8 @@ export class AgentRuns {
       const context: unknown[] = [];
       for (const memory of memories) {
         if (memory.config?.type !== 'memory') throw new LibraryInputError(`Configure memory “${memory.name}” before running.`);
-        if (memory.config.contextItems) { const entries = await this.resources.memory(ctx, memory, 'list'); context.push({ memory: memory.name, entries }); this.updateEvent(id, 'memory', `Loaded memory: ${memory.name}`, entries); }
+        // An outside caller could ask the agent to repeat saved exchanges, so they are not loaded for app questions.
+        if (memory.config.contextItems && !run.execution?.triggerId) { const entries = await this.resources.memory(ctx, memory, 'list'); context.push({ memory: memory.name, entries }); this.updateEvent(id, 'memory', `Loaded memory: ${memory.name}`, entries); }
       }
       const manifest = buildToolManifest(doc, node.id, this.resources, sandbox);
       this.updateEvent(id, 'tool', manifestSummary(manifest), manifest.map(({ name, source, readOnly, approval }) => ({ name, source, readOnly, approval })));

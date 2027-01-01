@@ -67,7 +67,7 @@ export function testConfig(remote: string, over: Partial<Config> = {}): Config {
 export const addFile = (path: string, line: string): Buffer =>
   Buffer.from(`diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+${line}\n`);
 
-export const done = (summary = 'Did it'): AgentOutcome => ({ kind: 'ok', output: { status: 'done', summary, question: null } });
+export const done = (summary = 'Did it', lesson = ''): AgentOutcome => ({ kind: 'ok', output: { status: 'done', summary, question: null, lesson } });
 
 export const reviewed = (...findings: ReviewOutput['findings']): AgentOutcome<ReviewOutput> => ({ kind: 'ok', output: { summary: 'Looks right', findings, risk: '' } });
 
@@ -85,7 +85,9 @@ export class FakeVendor implements Vendor {
   constructor(name: 'codex' | 'claude', outcomes: AgentOutcome<unknown>[] = [done()]) { this.name = name; this.outcomes = [...outcomes]; }
 
   configured(): boolean { return this.signedIn; }
-  command(_model?: string, schema = BUILD_OUTPUT_JSON_SCHEMA): ReturnType<Vendor['command']> { return { args: [this.name, schema], env: {}, files: [], keep: ['login'] }; }
+  /** The models it was asked for, one per run. */
+  models: (string | undefined)[] = [];
+  command(model?: string, schema = BUILD_OUTPUT_JSON_SCHEMA): ReturnType<Vendor['command']> { this.models = [...this.models, model]; return { args: [this.name, schema], env: {}, files: [], keep: ['login'] }; }
   parser<T = BuildOutput>(spec?: OutputSpec<T>): OutputParser<T> {
     const queue = (spec as unknown) === REVIEW_OUTPUT ? this.reviews : this.outcomes;
     return {

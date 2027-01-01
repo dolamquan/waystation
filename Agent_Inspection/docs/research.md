@@ -58,6 +58,7 @@ Papers and web pages can contain text that tries to instruct an agent, so a rese
 - Reads files only in its own project folder. With a vault chosen for the project, it can also search and read that vault through two read-only tools.
 - Writes only Markdown notes (`notes/<name>.md`, which is a folder in the vault when the project uses one) and visuals (`visuals/<name>.html`). Sources are read-only.
 - Visuals run in a sandboxed frame that blocks requests, storage and access to Waystation (`daemon/research/visualFrame.ts`), so they cannot load outside libraries such as D3 or Three.js.
+- Gets your question and the passages as plain text: a file path such as `@notes.txt` in a paper is never opened.
 - Uses the web only when the question allows it. It searches, and opens public pages through Waystation, which refuses addresses on this machine or network and keeps what was read.
 - Shows only pictures that Waystation has saved in the project. A picture linked straight from the web is not loaded, so a hostile page cannot use one to send data out of your browser.
 
@@ -65,7 +66,7 @@ The limits stay when a session is resumed. A research agent cannot be delegated 
 
 Codex is not offered here. Its sandbox stops shell commands from writing outside the project, but lets them read the whole disk, so a hostile source could have it read private files.
 
-One risk remains: while a question may use the web, the agent can also send text out in a search or a link, and browsers cannot fully close WebRTC to a visual's script. A hostile source could try to have it send what is in the project, or in the vault the project uses. *My sources* closes the first of these. Keep confidential material out of projects, and out of vaults linked to projects, that also hold sources you do not trust.
+One risk remains: while a question may use the web, the agent can also send text out in a search or a link, and browsers cannot fully close WebRTC to a visual's script. A hostile source could try to have it send what is in the project, or in the vault the project uses. *My sources* closes the first of these, but a link in any answer can still carry text to its site when you click it: hover over a link to see where it leads. Keep confidential material out of projects, and out of vaults linked to projects, that also hold sources you do not trust.
 
 ## Files
 

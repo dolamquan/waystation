@@ -6,6 +6,7 @@ import { outputRoutes } from './outputs.ts';
 import { previewRoutes } from './preview.ts';
 import { commandRoutes } from './commands.ts';
 import type { Route } from './route.ts';
+import { scopeRoutes } from './scopes.ts';
 import { scheduleRoutes } from './schedules.ts';
 import { skillRoutes } from './skills.ts';
 import { usageWindowRoutes } from './usageWindows.ts';
@@ -35,7 +36,7 @@ import { knowledgeRoutes, reviewRoutes } from './review.ts';
 export function libraryRoutes(tower: Tower): Route[] {
   return [
     ...connectorRoutes(tower),
-    ...skillRoutes(tower), ...docRoutes(tower), ...integrationRoutes(tower), ...notifyRoutes(tower), ...scheduleRoutes(tower),
+    ...skillRoutes(tower), ...docRoutes(tower), ...scopeRoutes(tower), ...integrationRoutes(tower), ...notifyRoutes(tower), ...scheduleRoutes(tower),
     ...usageWindowRoutes(tower), ...outputRoutes(tower), ...previewRoutes(tower), ...commandRoutes(tower), ...sessionRoutes(tower), ...discoveryRoutes(tower), ...providerRoutes(tower),
     ...channelRoutes(tower), ...consoleRoutes(tower), ...agentConsoleRoutes(tower), ...fileRoutes(), ...factoryRoutes(tower), ...canvasRoutes(tower), ...worktreeRoutes(tower), ...projectFolderRoutes(tower), ...agentRunMetricsRoutes(tower), ...architectureRoutes(tower), ...agentPlatformRoutes(tower), ...agentEvaluationRoutes(tower), ...sketchRoutes(tower),
     ...overnightRoutes(tower), ...foundryRoutes((kind, subject) => tower.store.audit(kind, subject, {})), ...researchRoutes(tower), ...vaultRoutes(tower),

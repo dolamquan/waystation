@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { repoConfig } from './config.ts';
+import { lessonSection, type Lesson } from './lessons.ts';
+import { reviewLevel } from './models.ts';
 import type { Review, Ticket } from './pipeline.ts';
 import { asEvent, failed, mirrorFor, runVendor, type BuildResult, type StageContext, type StageJob } from './stages.ts';
 import { clip, visibleValue } from './text.ts';
@@ -36,12 +38,13 @@ export const REVIEW_OUTPUT: OutputSpec<ReviewOutput> = { jsonSchema: JSON.string
 
 const listed = (review: Review): string => review.findings.map(({ severity, file, problem }) => `- ${severity}${file ? `, ${file}` : ''}: ${problem}`).join('\n');
 
-export function reviewerPrompt(ticket: Ticket): string {
+export function reviewerPrompt(ticket: Ticket, lessons: readonly Lesson[] = []): string {
   const decisions = ticket.decisions.map(entry => `- ${entry.question}\n  Answer: ${entry.answer}`);
   const earlier = ticket.review?.findings.length ? ticket.review : null;
   return [
     REVIEWER_ROLE, `## Ticket ${ticket.id}: ${ticket.title}\n\n${ticket.body}\n`,
     `## Acceptance criteria\n\n${ticket.acceptance.map(item => `- ${item}`).join('\n')}\n`,
+    ...lessonSection(lessons.filter(lesson => lesson.by === 'you')),
     ...(decisions.length ? [`## Decisions already made by the owner\n\n${decisions.join('\n')}\n`] : []),
     `## The work\n\nThe folder holds the finished work. See what changed with:\n\n    git diff ${ticket.base} ${ticket.candidate}\n\nFiles that instruct agents, such as AGENTS.md, are shown here as they were before this work. If the diff changes them, judge that change too.\n`,
     `## What the builder says it did\n\n${ticket.summary || '(nothing)'}\n`,
@@ -56,7 +59,7 @@ export async function review(ctx: StageContext, job: StageJob, vendor: Vendor): 
   const mirror = mirrorFor(config, repoConfig(config, ticket.repo), job.signal);
   const start = await mirror.withInstructionsOf(ticket.base, ticket.candidate);
   // Whatever the reviewer changed in its copy is ignored.
-  const { outcome } = await runVendor(ctx, job, vendor, { mirror, start, prompt: reviewerPrompt(ticket), minutes: config.limits.reviewMinutes, spec: REVIEW_OUTPUT });
+  const { outcome } = await runVendor(ctx, job, vendor, { mirror, start, prompt: reviewerPrompt(ticket, ctx.lessonsFor(ticket.repo)), minutes: config.limits.reviewMinutes, spec: REVIEW_OUTPUT, level: reviewLevel(ticket) });
   if (outcome.kind === 'limit' || outcome.kind === 'auth') return { kind: 'vendor_unavailable', outcome };
   if (outcome.kind === 'error') return failed(`${vendor.name}: ${outcome.message}`);
   return asEvent({ kind: 'reviewed', review: { by: vendor.name, sha: ticket.candidate, ...outcome.output } });

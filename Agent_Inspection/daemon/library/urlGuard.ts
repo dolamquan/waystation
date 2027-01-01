@@ -127,6 +127,11 @@ export function assertAllowedHost(url: URL, what: string): void {
   assertNotInternalHost(url, what);
 }
 
+/** Throws when a looked-up address is in this machine or network, unless the private-fetch opt-in is set. */
+export function assertAllowedAddress(address: string, what: string): void {
+  if (!privateFetchAllowed()) assertHostClass(address, what, undefined);
+}
+
 export type HostLookup = (hostname: string) => Promise<ReadonlyArray<{ readonly address: string; readonly family: number }>>;
 
 const systemLookup: HostLookup = (hostname) => dns.promises.lookup(hostname, { all: true });

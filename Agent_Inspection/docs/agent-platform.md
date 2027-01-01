@@ -61,6 +61,7 @@ The deployment **Triggers** tab supports scheduled intervals and authenticated w
 | --- | --- | --- |
 | Scheduled interval | Every N minutes | The saved task |
 | Webhook | An authenticated `POST` | The saved task |
+| Application | Your own application sends a question with its key | The question; the answer goes back to the application |
 | Workspace event | A new git commit in the project, a coding agent in the project finishes a turn, or the overnight loop finishes. Checked every 15 seconds; the first check after a restart only records a baseline. | The saved task plus a description of what happened, labelled as data |
 | Telegram bot | An allowed chat messages the bot | The message; the reply goes back to the chat |
 | Slack bot | An allowed channel or user DMs or @mentions the bot | The message; the reply goes to the DM or the thread |
@@ -70,6 +71,26 @@ The deployment **Triggers** tab supports scheduled intervals and authenticated w
 **Telegram and Slack.** Both connect outward from this machine (Telegram long polling, Slack Socket Mode), so they work without a public URL. Create the trigger, then **Connect the bot**: a Telegram token from @BotFather, or a Slack bot token (`xoxb-`, scopes `chat:write`, `app_mentions:read`, `im:history`; events `app_mention`, `message.im`) plus an app-level token (`xapp-`, scope `connections:write`). Tokens are write-only and stay in the local secret store. Only **allowed senders** reach the agent: Telegram chat ids, or Slack channel (`C…`, `D…`) and user (`U…`) ids. Anyone else gets a reply naming the id to add, and nothing runs. Each chat (or Slack thread) keeps its own persistent conversation, visible in the deployment's **Chat** tab. Approvals pause the reply and the bot says so; the answer follows once you decide in Waystation.
 
 All these triggers use the same queue as chat and explicit API work. An interval, webhook or event trigger refuses overlapping work from its own previous invocation. Configure intervals in minutes. There is no automatic retry of failed external actions: retry is explicit because tools, file writes and webhooks can have side effects.
+
+### Call an agent from your own application
+
+Add an **Application (own questions)** trigger, choose **Create app key**, then enable it. The key works for that agent only. Do not put the operator token in another application: it controls all of Waystation.
+
+| Request | Result |
+| --- | --- |
+| `POST /agent/apps/:id/runs?wait=60` with `{"input":"question"}` | Starts a run and waits up to 120 seconds. Without `wait` it returns at once. |
+| `GET /agent/apps/:id/runs/:runId?wait=60` | Collects a run this key started. |
+
+Send `Authorization: Bearer <app key>`. Both return `{ runId, status, finished, output?, error? }`. [`examples/ask-agent.mjs`](../examples/ask-agent.mjs) is a complete Node.js client.
+
+- **Limits:** 12,000 characters per question, a 64 KB request body, 60 questions and 300 reads a minute, 10 unfinished questions and 20 open `?wait=` requests per key. Over the limit returns `429` with `Retry-After`.
+- **Simultaneous questions** run in parallel when every agent in the workflow uses an API model, up to one less than the environment's concurrent-run setting (so 2 by default); the rest queue. The last slot stays free for your other work, and a waiting chat or trigger goes ahead of newer questions. Workflows with coding agents run one at a time, because those agents share the project folder.
+- **Approvals still apply.** A run that needs one reports `waiting_approval` and continues after you decide in Waystation. The application cannot see the details or decide.
+- **Questions are outside input.** They reach the agent as its task, so give an agent used this way only the tools its callers may use. Saved exchanges in connected memory are neither loaded into nor recorded from these runs. An agent with memory tools can still read and write named entries, so do not keep private data there.
+- Each question is independent; there is no conversation history between requests.
+- **Errors** are generic for the application (`503` when the agent is paused or not released); the reason is on the trigger and in **Agent activity**. Retrying a run there creates a new run that the application does not receive.
+- **Revoke access** by replacing the key or disabling the trigger. Either blocks earlier answers from the old key too.
+- Keys belong on a server. Browser pages on other origins are refused. Locally the endpoint answers on this machine only; other machines use the [hosted platform](hosted-agent-platform.md#machine-triggers).
 
 ### Call agents from your coding sessions (MCP)
 
@@ -102,7 +123,8 @@ Useful operator API endpoints (normal access-token and origin checks apply):
 | `GET /api/agent-conversations/:id` | Read a thread with completed replies reconciled from runs. |
 | `POST /api/agent-conversations/:id/messages` | Send `{ "text": "message" }`. |
 | `POST /api/agent-deployments/:id/triggers`, `/:trigger` | Create a disabled trigger or set its enabled state. |
-| `POST /api/agent-triggers/:id/key` | Create/rotate a webhook's scoped token. |
+| `POST /api/agent-triggers/:id/key` | Create/rotate a webhook token or app key. |
+| `POST /agent/apps/:id/runs`, `GET …/runs/:runId` | Ask an agent and collect the answer with an app key (no operator token). |
 | `GET /api/agent-runs/:id/trace?after=0` | Read up to 200 events after a sequence number. |
 | `GET /api/agent-runs/:id/artifacts/:index` | Read a recorded text/JSON output artifact. |
 

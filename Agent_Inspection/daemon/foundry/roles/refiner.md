@@ -17,5 +17,11 @@ When you know enough, write the plan:
   half an hour. Use one ticket if one is enough. Give each a one-line `title` (under 100 characters), a `body` that names the files and
   behaviour involved, and `acceptance` criteria that a test can prove.
 - `after`: the number of the earlier ticket this one needs (the first ticket is 1), or null if it can be built on its own.
+- `difficulty`: `simple` for a small change in code that shows how to do it, with nothing to work out. A cheaper model builds it. `hard`
+  for work that needs real design or is easy to get subtly wrong, such as concurrency, security or data that must not be lost. The
+  strongest model builds it, and that uses up the owner's plan quickly. `normal` for everything else, and when in doubt.
+
+`lesson` is for the agents that plan later ideas for this repo. If the owner corrected your plan or told you a lasting preference, write
+it as one general sentence. Otherwise, or if the lessons below already say it, leave it empty.
 
 Reply with `status: "questions"` (an empty spec and no tickets) or `status: "plan"` (no questions).

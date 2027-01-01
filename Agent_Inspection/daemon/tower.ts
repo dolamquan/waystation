@@ -30,7 +30,7 @@ import { PtyManager } from './pty/ptyManager.ts';
 import { ConsoleLimit } from './pty/consoleLimit.ts';
 import { createConsoleStore } from './pty/consoleStore.ts';
 import { spawnNodePty } from './pty/nodePtySpawn.ts';
-import { ConsoleAttention } from './pty/consoleAttention.ts';
+import { ConsoleAttention, attentionForHook } from './pty/consoleAttention.ts';
 import { ConsoleAgentLinker } from './pty/consoleAgentLink.ts';
 import { isConsoleKind, type ConsoleInfo } from './pty/types.ts';
 import { attachSkillToProject, listSkills, skillInstruction } from './actions/skills.ts';
@@ -161,7 +161,8 @@ export class Tower {
   private readonly codex: CodexSessionsCollector;
   private readonly managed: ManagedAgents;
   private timers: NodeJS.Timeout[] = [];
-  private waitingIds = new Set<string>();
+  /** Agents syncWaiting put on 'waiting'. */
+  private waitingIds: ReadonlySet<string> = new Set();
   private readonly launchTerminal: (target: TerminalTarget) => Promise<void>;
   /** Sessions open in the operator's terminal (the real Claude Code / Codex CLI). */
   readonly cliSessions = new CliHandoffs({ ticketsDir: paths.cliTicketsDir });
@@ -278,7 +279,8 @@ export class Tower {
       isManagedSession: (sessionId) => this.managed.sessionIds().has(sessionId) || this.cli.parkedIdForSession(sessionId) !== undefined,
       terminalConnected: (sessionId, pid) => this.terminals.connected(sessionId, pid),
     });
-    this.codex = new CodexSessionsCollector(this.registry, () => this.processes.latest());
+    this.codex = new CodexSessionsCollector(this.registry, () => this.processes.latest(), undefined, undefined, undefined,
+      (agentId) => this.consoles.list().some((info) => info.kind === 'codex' && info.state === 'running' && info.agentId === agentId));
     this.cli = new TowerCli({
       registry: this.registry,
       store: this.store,
@@ -320,7 +322,7 @@ export class Tower {
       gate: (vendor, cwd) => this.ops.automatedLaunchBlock(vendor, cwd),
     }, options.factoryRoot ?? join(paths.towerHome, 'factory'));
     this.registry.on('agents', () => { if (!this.shuttingDown) this.consoleLinks.request(); });
-    this.consoles.on('changed', () => { if (!this.shuttingDown) this.consoleLinks.request(); });
+    this.consoles.on('changed', () => { if (!this.shuttingDown) { this.consoleLinks.request(); this.syncWaiting(); } });
     // Its session is over: look again soon, so it does not linger on the board as an observed one until the next poll.
     this.consoles.on('closing', (info: ConsoleInfo) => {
       if (info.kind === 'codex') setTimeout(() => { if (!this.shuttingDown) void this.codex.scan(); }, CODEX_RELEASE_MS).unref();
@@ -329,7 +331,7 @@ export class Tower {
       if (!this.shuttingDown) this.history.sync(agents, id => this.teams.list().find(team => team.members.some(member => member.agentId === id))?.id);
     });
     this.registry.on('event', (event) => { this.store.recordEvent(event); if (!this.shuttingDown) this.history.event(event); });
-    this.interceptions.on('changed', (pending) => this.syncWaiting(pending));
+    this.interceptions.on('changed', () => this.syncWaiting());
     this.ops = new AgentOps({
       registry: this.registry,
       store: this.store,
@@ -853,6 +855,7 @@ export class Tower {
     if (process.env.WAYSTATION_HOSTED === '1') throw new UserError('Native coding sessions are disabled for hosted organization workers. Use an API agent.');
     let launch: ManagedLaunch;
     let notes: readonly string[] = [];
+    let ownInstructions: string | undefined;
     const rawLoadout = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).loadout : undefined;
     let loadout;
     try {
@@ -860,6 +863,7 @@ export class Tower {
       if (trusted) launch = { ...launch, ...trusted };
       if (launch.toolPolicy !== 'research' && isInside(this.researchRoot, launch.cwd)) throw new Error('Agents in a research project start from the Research tab, which limits what they can do.');
       loadout = parseLoadout(rawLoadout);
+      ownInstructions = launch.appendSystemPrompt;
       if (!isEmptyLoadout(loadout)) {
         // Providers key per-agent state (notify tokens, generated plugin folders) on the agent id.
         ({ launch, notes } = applyLoadout({ ...launch, agentId: launch.agentId ?? `managed:${randomUUID()}` }, loadout, this.library.providers));
@@ -874,7 +878,8 @@ export class Tower {
     try {
       agent = this.managed.launch(launch).snapshot();
       this.history.remember(agent);
-      this.history.rememberLaunch(agent.id, launch, loadout);
+      // Without the loadout's text: resuming applies the saved loadout again.
+      this.history.rememberLaunch(agent.id, { ...launch, appendSystemPrompt: ownInstructions }, loadout);
     } catch (error) {
       if (launch.agentId) this.library.notifier.revoke(launch.agentId);
       throw new UserError((error as Error).message);
@@ -900,6 +905,8 @@ export class Tower {
       name: `Delegated from ${agent.name}`.slice(0, 80),
       resumeSessionId: canResume ? agent.sessionId : undefined,
       fork: true,
+      // No dialog to pre-tick here, so the skills and docs scoped to this folder are added directly.
+      loadout: this.library.scopes.defaults(agent.cwd),
     });
     if (body.stopOriginal !== true || agent.stopBlockedReason) return { agent: launched };
     // The new agent is already running: a failed stop must not look like a failed delegation (retries would duplicate it).
@@ -999,6 +1006,9 @@ export class Tower {
     const agentId = this.cli.parkedIdForSession(sessionId) ?? `claude:${sessionId}`;
     if (input.hook_event_name === 'SessionEnd') this.flags.forget(sessionId);
     if (this.hooksOn) void this.consoleAttention.handle(input);
+    const attention = attentionForHook(input);
+    // A subagent's tool calls share the session id and go on while the prompt is still open.
+    if (attention !== undefined && (attention === 'needs-you' || !input.agent_id)) this.claude.noteAsking(sessionId, attention === 'needs-you');
     const event = hookToEvent(agentId, input);
     if (event) {
       this.registry.pushEvent(event);
@@ -1060,16 +1070,14 @@ export class Tower {
     this.reviewModes.clear();
   }
 
-  /** Show agents with a pending interception as 'waiting' until it is decided. */
-  private syncWaiting(pending: PendingInterception[]): void {
-    const next = new Set(pending.map((item) => item.agentId));
-    for (const agentId of next) {
-      if (!this.waitingIds.has(agentId)) this.registry.setOverride(agentId, { status: 'waiting' });
-    }
-    for (const agentId of this.waitingIds) {
-      if (!next.has(agentId)) this.registry.setOverride(agentId, { status: undefined });
-    }
+  /** Shows agents as 'waiting' while a tool call of theirs is held here or their Codex console asks for the operator. */
+  private syncWaiting(): void {
+    const asking = this.consoles.list().filter((info) => info.kind === 'codex' && info.state === 'running' && info.attention === 'needs-you');
+    const next = new Set([...this.interceptions.list().map((item) => item.agentId), ...asking.flatMap((info) => info.agentId ?? [])]);
+    const previous = this.waitingIds;
     this.waitingIds = next;
+    for (const agentId of next) if (!previous.has(agentId)) this.registry.setOverride(agentId, { status: 'waiting' });
+    for (const agentId of previous) if (!next.has(agentId)) this.registry.setOverride(agentId, { status: undefined });
   }
 }
 

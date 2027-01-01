@@ -7,6 +7,7 @@ export const buildOutputSchema = z.strictObject({
   status: z.enum(['done', 'needs_decision']),
   summary: z.string(),
   question: z.strictObject({ text: z.string().min(1), options: z.array(z.string()), recommendation: z.string() }).nullable(),
+  lesson: z.string(),
 });
 export type BuildOutput = z.infer<typeof buildOutputSchema>;
 

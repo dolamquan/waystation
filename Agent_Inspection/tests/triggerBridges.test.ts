@@ -93,6 +93,8 @@ describe('EventTriggers', () => {
       const watcher = new EventTriggers(s.platform, { agents: () => agents, runAgentIds: () => new Set(['run-agent']), run: () => undefined, overnight: () => view, head: async () => head });
 
       await watcher.poll();
+      agents = agents.map(a => ({ ...a, status: 'waiting' })) as Agent[]; // paused on an approval: still mid-turn
+      await watcher.poll();
       expect(fire).not.toHaveBeenCalled();
 
       head = { sha: 'b'.repeat(40), subject: 'second commit', branch: 'main' };

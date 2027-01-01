@@ -63,9 +63,9 @@ describe('validateCreate', () => {
 describe('command lines', () => {
   it('launches only fixed commands, keeping the shell open after an agent CLI exits', () => {
     expect(commandLineFor('claude', 'win32')).toEqual({ file: 'powershell.exe', args: ['-NoLogo', '-NoExit', '-Command', 'claude'] });
-    expect(commandLineFor('codex', 'win32').args.at(-1)).toBe('codex --no-alt-screen --no-daemon');
+    expect(commandLineFor('codex', 'win32').args.at(-1)).toBe('codex --no-alt-screen --no-daemon -c tui.notifications=true -c tui.notification_method=osc9 -c tui.notification_condition=always');
     expect(commandLineFor('shell', 'win32')).toEqual({ file: 'powershell.exe', args: ['-NoLogo'] });
-    expect(commandLineFor('codex', 'linux', { SHELL: '/bin/zsh' })).toEqual({ file: '/bin/zsh', args: ['-c', 'codex --no-alt-screen --no-daemon; exec "/bin/zsh"'] });
+    expect(commandLineFor('codex', 'linux', { SHELL: '/bin/zsh' })).toEqual({ file: '/bin/zsh', args: ['-c', 'codex --no-alt-screen --no-daemon -c tui.notifications=true -c tui.notification_method=osc9 -c tui.notification_condition=always; exec "/bin/zsh"'] });
   });
 
   it('keeps the daemon’s private variables out of a console', () => {
@@ -283,9 +283,9 @@ describe('saved consoles', () => {
 
   it('uses fixed resume command lines per kind', () => {
     expect(commandLineFor('claude', 'win32', {}, true).args.at(-1)).toBe('claude --continue');
-    expect(commandLineFor('codex', 'win32', {}, true).args.at(-1)).toBe('codex resume --no-alt-screen --no-daemon --last');
+    expect(commandLineFor('codex', 'win32', {}, true).args.at(-1)).toBe('codex resume --no-alt-screen --no-daemon -c tui.notifications=true -c tui.notification_method=osc9 -c tui.notification_condition=always --last');
     const session = '019a0000-0000-7000-8000-000000000001';
-    expect(commandLineFor('codex', 'win32', {}, session).args.at(-1)).toBe(`codex resume --no-alt-screen --no-daemon ${session}`);
+    expect(commandLineFor('codex', 'win32', {}, session).args.at(-1)).toBe(`codex resume --no-alt-screen --no-daemon -c tui.notifications=true -c tui.notification_method=osc9 -c tui.notification_condition=always ${session}`);
     expect(commandLineFor('shell', 'win32', {}, true)).toEqual({ file: 'powershell.exe', args: ['-NoLogo'] });
     expect(commandLineFor('claude', 'linux', { SHELL: '/bin/zsh' }, true).args).toEqual(['-c', 'claude --continue; exec "/bin/zsh"']);
   });

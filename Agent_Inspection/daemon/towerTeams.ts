@@ -13,7 +13,7 @@ import { WorkspaceError } from './teams/workspace.ts';
 import type { CliHandoffs } from './actions/cliHandoffs.ts';
 import type { Library } from './library/index.ts';
 import { applyLoadout, isEmptyLoadout } from './library/loadout.ts';
-import { LibraryInputError, type LaunchLoadout } from './library/types.ts';
+import { LibraryInputError, type LaunchLoadout, type LoadoutProvider } from './library/types.ts';
 import type { SessionHistory } from './sessions/history.ts';
 import { CLI_NAME, requireCli, type CliVendor, type TowerCli } from './towerCli.ts';
 import { UserError } from './userError.ts';
@@ -40,6 +40,17 @@ export interface TowerTeamsDeps {
   readonly library: Library;
   readonly cliSessions: CliHandoffs;
   readonly cli: TowerCli;
+}
+
+/** What a member's loadout adds to its CLI session. Notifications are left out: every CLI session gets its own. */
+export function memberExtras(
+  loadout: LaunchLoadout | undefined, vendor: CliVendor, agentId: string, providers: readonly LoadoutProvider[],
+): Pick<ManagedLaunch, 'appendSystemPrompt' | 'plugins' | 'mcpServers' | 'remoteMcpServers' | 'env'> {
+  const { notifyChannelIds: _own, ...carried } = loadout ?? {};
+  // Its own id: the skills folder of the still-running agent must not be rewritten under it.
+  const { launch } = applyLoadout({ vendor, cwd: '', prompt: '', agentId: `cli:${agentId}` }, carried, providers);
+  const { appendSystemPrompt, plugins, mcpServers, remoteMcpServers, env } = launch;
+  return { appendSystemPrompt, plugins, mcpServers, remoteMcpServers, env };
 }
 
 /** The operator's team actions (audited, expected errors as UserError) and the host the TeamManager launches through. */
@@ -70,7 +81,8 @@ export class TowerTeams {
     try {
       agent = managed.launch(launch).snapshot();
       history.remember(agent);
-      history.rememberLaunch(agent.id, launch, loadout);
+      // Without the loadout's text, as for single agents: the saved loadout is applied again when needed.
+      history.rememberLaunch(agent.id, { ...launch, appendSystemPrompt: raw.appendSystemPrompt }, loadout);
     } catch (error) {
       if (launch.agentId) library.notifier.revoke(launch.agentId);
       throw error;
@@ -176,6 +188,10 @@ export class TowerTeams {
   }
 
   private async openMemberCli(teamId: string, memberId: string, agentId: string, vendor: CliVendor): Promise<{ message: string }> {
+    // Prepared first: a skill or doc that can no longer be read must not take the member away from its team.
+    const extras = await asUserError(() => memberExtras(
+      this.team(teamId)?.members.find((m) => m.id === memberId)?.loadout, vendor, agentId, this.deps.library.providers,
+    ));
     const handoff = await asUserError(() => this.manager.handOffMember(teamId, memberId));
     this.deps.cli.handOver(agentId);
     // An archived team keeps its record: a session closing after disband must not rejoin it.
@@ -187,9 +203,10 @@ export class TowerTeams {
         cwd: handoff.cwd,
         sessionId: handoff.sessionId,
         model: handoff.model,
-        mcpServers: handoff.mcpServers,
-        // Codex has no system-prompt option; its thread already carries the team briefing.
-        appendSystemPrompt: vendor === 'claude' ? handoff.briefing : undefined,
+        ...extras,
+        mcpServers: { ...extras.mcpServers, ...handoff.mcpServers },
+        // A Codex thread already carries the team briefing.
+        appendSystemPrompt: [vendor === 'claude' ? handoff.briefing : undefined, extras.appendSystemPrompt].filter(Boolean).join('\n\n') || undefined,
         teamToken: handoff.token,
         sandbox: true,
       }, `team:${teamId}/${memberId}`, `${CLI_NAME[vendor]} · ${this.team(teamId)?.name ?? 'team'} · ${memberId}`, back);

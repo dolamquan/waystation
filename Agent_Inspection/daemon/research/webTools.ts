@@ -27,6 +27,8 @@ export interface WebDeps {
 }
 
 const MAX_WEB_PAGES = 300;
+/** Smaller than for what the operator adds: an agent opens many, several at a time. */
+const MAX_PAGE_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGES = 1000;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 /** A page read longer ago than this is read again, as a new page: news and prices change. */
@@ -57,7 +59,7 @@ async function openPage(deps: WebDeps, raw: string): Promise<{ readonly page: Re
   if (known) return { page: known, pictures: deps.files().pictureList(known.id) };
   const { extracted, pdf, pictures = [], ...details } = await readLink(raw, deps.send,
     // Never with the operator's Google account: that is for what the operator adds.
-    async (link) => await publicGoogleText(link, deps.send) ?? fail('That Google document is private. The operator can add it as a source.'));
+    async (link) => await publicGoogleText(link, deps.send) ?? fail('That Google document is private. The operator can add it as a source.'), MAX_PAGE_BYTES);
   if (!extracted.chars && !pdf) fail('No readable text was found on that page. It may need a browser or a sign-in. Look for the same information elsewhere.');
   // Decided only now, in one step with saving: several pages are often opened at the same time.
   const current = deps.project();

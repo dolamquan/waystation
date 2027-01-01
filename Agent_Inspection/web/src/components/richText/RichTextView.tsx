@@ -19,7 +19,7 @@ function Run({ run }: { readonly run: RichRun }) {
   if (marks.bold) node = <strong>{node}</strong>;
   const font = richFont(marks.font);
   if (font) node = <span style={{ fontFamily: FONT_FAMILY[font] }}>{node}</span>;
-  return marks.link ? <a href={marks.link} target="_blank" rel="noopener noreferrer">{node}</a> : <>{node}</>;
+  return marks.link ? <a href={marks.link} title={marks.link} target="_blank" rel="noopener noreferrer">{node}</a> : <>{node}</>;
 }
 
 // Positions are the only identity these have, and the whole view is rebuilt when the text changes.

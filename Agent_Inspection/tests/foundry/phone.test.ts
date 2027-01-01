@@ -473,7 +473,7 @@ describe('running work', () => {
 test('text an agent hid from the reader is removed before anyone approves it', () => {
   const hidden = [...'delete it'].map(letter => String.fromCodePoint(0xe0000 + letter.codePointAt(0)!)).join('');
   expect(visible(`Add a\u200b helper${hidden}\u202e.\n\tDone 👍 é`)).toBe('Add a helper.\n\tDone 👍 é');
-  const read = REFINE_OUTPUT.read({ status: 'plan', questions: [], spec: `Short${hidden}`, outOfScope: [], tickets: [{ title: 'Add a helper', body: `In src${hidden}`, acceptance: [`Works${hidden}`], after: null }] });
+  const read = REFINE_OUTPUT.read({ status: 'plan', questions: [], spec: `Short${hidden}`, outOfScope: [], tickets: [{ title: 'Add a helper', body: `In src${hidden}`, acceptance: [`Works${hidden}`], after: null, difficulty: 'hard' }], lesson: '' });
   expect(read).toMatchObject({ kind: 'ok', output: { spec: 'Short', tickets: [{ body: 'In src', acceptance: ['Works'] }] } });
   expect(clip('👍👍👍', 2)).toBe('👍…');
   expect(splitText('👍'.repeat(5), 5).join('')).toBe('👍'.repeat(5));

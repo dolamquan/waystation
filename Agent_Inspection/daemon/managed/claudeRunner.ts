@@ -147,6 +147,9 @@ export class ClaudeRunner implements ManagedRunner {
         settingSources: launch.toolPolicy ? [] : ['user', 'project', 'local'],
         ...(launch.toolPolicy === 'chat-only' ? { tools: [] } : {}),
         ...(launch.toolPolicy === 'research' ? { tools: [...RESEARCH_TOOLS], strictMcpConfig: true } : {}),
+        // These agents are given text from papers, pages and messages. Without this, Claude Code reads every `@path` in it
+        // and attaches that file, which is not a tool call: none of the limits below would see it.
+        ...(launch.toolPolicy ? { verbatimPrompts: true } : {}),
         // Reading a stack of papers takes many steps; the runaway guard still watches a research agent.
         ...(launch.toolPolicy && launch.toolPolicy !== 'research' ? { maxTurns: 8 } : {}),
         // Secrets in launch.env stay in the environment (inherited by stdio MCP servers), never in argv.

@@ -44,8 +44,8 @@ export function questionCard(ticket: Ticket, answers: readonly string[] = []): C
 function planText({ spec, outOfScope, tickets }: Plan): string {
   return [
     spec, ...(outOfScope.length ? ['', 'Not included:', ...bullets(outOfScope)] : []),
-    ...tickets.flatMap(({ title, body, acceptance, after }, index) => [
-      '', `TICKET ${index + 1} OF ${tickets.length}: ${title}`, ...(after === null ? [] : [`Builds on ticket ${after}`]), body, 'Done when:', ...bullets(acceptance),
+    ...tickets.flatMap(({ title, body, acceptance, after, difficulty }, index) => [
+      '', `TICKET ${index + 1} OF ${tickets.length}: ${title}${difficulty ? ` (${difficulty})` : ''}`, ...(after === null ? [] : [`Builds on ticket ${after}`]), body, 'Done when:', ...bullets(acceptance),
     ]),
   ].join('\n');
 }

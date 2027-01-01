@@ -47,7 +47,7 @@ function Agents({ board, act }: { readonly board: FoundryBoard; readonly act: Ac
   })}</ul>;
 }
 
-export type Adding = 'idea' | 'ticket' | 'repo' | 'phone';
+export type Adding = 'idea' | 'ticket' | 'repo' | 'phone' | 'lessons';
 
 export function FoundryStatus({ board, act, onAdd }: { readonly board: FoundryBoard; readonly act: Act; readonly onAdd: (what: Adding) => void }) {
   const { busy, run } = useBusy(act);
@@ -59,6 +59,7 @@ export function FoundryStatus({ board, act, onAdd }: { readonly board: FoundryBo
       <button className="btn btn-go" disabled={!board.repos.length} onClick={() => onAdd('idea')}><Icon name="plus" size={15} />New idea</button>
       <button className="btn" disabled={!board.repos.length} onClick={() => onAdd('ticket')}>New ticket</button>
       <button className="btn" onClick={() => onAdd('repo')}>Add repo</button>
+      <button className="btn" disabled={!board.repos.length} onClick={() => onAdd('lessons')}>Lessons</button>
       <button className="btn" onClick={() => onAdd('phone')}>{board.phone.status === 'linked' ? 'Phone' : 'Connect phone'}</button>
       <span className={`status-pill ${board.running && !board.stopping && !board.paused ? 'status-active' : 'status-warning'}`}>{label}</span>
       {board.running && !board.stopping && (board.paused
@@ -80,16 +81,19 @@ export function FoundryStatus({ board, act, onAdd }: { readonly board: FoundryBo
   </>;
 }
 
-type Repos = FoundryBoard['repos'];
-interface FormProps { readonly act: Act; readonly onClose: () => void }
+/** What each level means for the model that builds it. */
+const DIFFICULTY: Record<NonNullable<FoundryCard['difficulty']>, string> = { simple: 'Simple: a cheaper model', normal: 'Normal: the everyday model', hard: 'Hard: the strongest model' };
 
-function RepoPicker({ repos, value, onChange }: { readonly repos: Repos; readonly value: string; readonly onChange: (name: string) => void }) {
+type Repos = FoundryBoard['repos'];
+export interface FormProps { readonly act: Act; readonly onClose: () => void }
+
+export function RepoPicker({ repos, value, onChange }: { readonly repos: Repos; readonly value: string; readonly onChange: (name: string) => void }) {
   const chosen = repos.find((repo) => repo.name === value);
   return <label>Repo<select value={value} onChange={(event) => onChange(event.target.value)}>{repos.map((repo) => <option key={repo.name}>{repo.name}</option>)}</select>
     {chosen && <small>{chosen.where}. Agents start from the last commit on {chosen.base}.</small>}</label>;
 }
 
-function FormButtons({ label, disabled, onClose }: { readonly label: string; readonly disabled: boolean; readonly onClose: () => void }) {
+export function FormButtons({ label, disabled, onClose }: { readonly label: string; readonly disabled: boolean; readonly onClose: () => void }) {
   return <div className="foundry-actions">
     <button className="btn btn-go" type="submit" disabled={disabled}>{label}</button>
     <button className="btn btn-ghost" type="button" onClick={onClose}>Cancel</button>
@@ -118,38 +122,20 @@ export function NewTicket({ repos, act, onClose }: FormProps & { readonly repos:
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [criteria, setCriteria] = useState('');
+  const [difficulty, setDifficulty] = useState<NonNullable<FoundryCard['difficulty']>>('normal');
   const acceptance = criteria.split('\n').map((line) => line.replace(/^\s*[-*]\s+/, '').trim()).filter(Boolean);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (await run(() => api.addFoundryTicket({ repo, title, body, acceptance }), 'Ticket added. Approve it to queue it.')) onClose();
+    if (await run(() => api.addFoundryTicket({ repo, title, body, acceptance, difficulty }), 'Ticket added. Approve it to queue it.')) onClose();
   };
   return <form className="workspace-panel foundry-form" onSubmit={(event) => void submit(event)} aria-label="New ticket">
     <RepoPicker repos={repos} value={repo} onChange={setRepo} />
     <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} minLength={3} maxLength={120} required autoFocus /></label>
     <label>What should change?<textarea value={body} onChange={(event) => setBody(event.target.value)} rows={4} required /></label>
     <label>How will you know it works? One point per line<textarea value={criteria} onChange={(event) => setCriteria(event.target.value)} rows={4} required /></label>
+    <label>How hard is it?<select value={difficulty} onChange={(event) => setDifficulty(event.target.value as typeof difficulty)}>
+      {Object.entries(DIFFICULTY).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
     <FormButtons label="Add ticket" disabled={busy || !acceptance.length} onClose={onClose} />
-  </form>;
-}
-
-export function AddRepo({ act, onClose }: FormProps) {
-  const { busy, run } = useBusy(act);
-  const [path, setPath] = useState('');
-  const [base, setBase] = useState('main');
-  const [setup, setSetup] = useState('');
-  const [check, setCheck] = useState('');
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (await run(() => api.addFoundryRepo({ path, base, setup, check }), 'Repo added')) onClose();
-  };
-  return <form className="workspace-panel foundry-form" onSubmit={(event) => void submit(event)} aria-label="Add repo">
-    <label>Folder of the git repo<input value={path} onChange={(event) => setPath(event.target.value)} placeholder="C:\\code\\my-project" required autoFocus />
-      <small>Your files are never touched. Finished work arrives as branches named foundry/ticket-1, foundry/ticket-2 and so on. Agents only see what is committed.</small></label>
-    <label>Main branch<input value={base} onChange={(event) => setBase(event.target.value)} required /></label>
-    <label>Install command (optional)<input value={setup} onChange={(event) => setSetup(event.target.value)} placeholder="npm ci" /></label>
-    <label>Check command<input value={check} onChange={(event) => setCheck(event.target.value)} placeholder="npm test" />
-      <small>It runs on Linux without internet. Leave it empty if the repo has a .foundry.yml.</small></label>
-    <FormButtons label="Add repo" disabled={busy} onClose={onClose} />
   </form>;
 }
 

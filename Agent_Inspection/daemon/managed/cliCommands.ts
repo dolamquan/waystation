@@ -126,6 +126,8 @@ export function claudeCliCommand(exe: string, opts: {
   /** A config object (passed inline) or the path of a config file. */
   readonly mcpConfig?: object | string;
   readonly appendSystemPrompt?: string;
+  /** A file already holding the full instructions, for text too long for a command line. Replaces `appendSystemPrompt`. */
+  readonly appendSystemPromptFile?: string;
   /** Local plugin directories (library skills bundle, installed plugins not enabled globally). */
   readonly plugins?: readonly string[];
 }): CliCommand {
@@ -138,7 +140,9 @@ export function claudeCliCommand(exe: string, opts: {
       ...(opts.model ? ['--model', opts.model] : []),
       ...(mcpConfig ? ['--mcp-config', mcpConfig] : []),
       ...(opts.plugins ?? []).flatMap((dir) => ['--plugin-dir', dir]),
-      '--append-system-prompt', waystationInstructions(opts),
+      ...(opts.appendSystemPromptFile
+        ? ['--append-system-prompt-file', opts.appendSystemPromptFile]
+        : ['--append-system-prompt', waystationInstructions(opts)]),
     ],
   };
 }
@@ -192,8 +196,11 @@ export function codexRemoteMcpArgs(servers: RemoteServers | undefined): string[]
  * - `--no-alt-screen`: the alternate screen has no scrollback, so the mouse wheel could not scroll back.
  * - `--no-daemon`: otherwise the thread runs in Codex's shared background server, which keeps it open after the
  *   console is closed, and the closed session stays on the board as an observed one.
+ * - `tui.notification*`: announce approvals, questions and finished turns even while the terminal has focus, in the
+ *   form codexSignals.ts reads. The values need no quotes, so they are safe on any shell's command line.
  */
-export const CODEX_TERMINAL_FLAGS: readonly string[] = ['--no-alt-screen', '--no-daemon'];
+export const CODEX_TERMINAL_FLAGS: readonly string[] = ['--no-alt-screen', '--no-daemon',
+  '-c', 'tui.notifications=true', '-c', 'tui.notification_method=osc9', '-c', 'tui.notification_condition=always'];
 
 export function codexCliCommand(nodePath: string, entry: string, opts: {
   readonly resumeSessionId: string;

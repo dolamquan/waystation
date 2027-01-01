@@ -12,6 +12,7 @@ import type { ManagedAgents } from './managed/managedAgents.ts';
 import { resolveCodexEntry } from './managed/codexRunner.ts';
 import { claudeCliCommand, claudeMcpConfig, codexCliCommand, remoteHeaderPlan, resolveClaudeExe } from './managed/cliCommands.ts';
 import type { ManagedLaunch, StdioMcpServer } from './managed/types.ts';
+import { waystationInstructions } from './managed/waystationContext.ts';
 import { TOKEN_ENV } from './teams/teamManager.ts';
 import { lookupProcess, stopProcessTree } from './actions/kill.ts';
 import { isTicketId, type CliHandoffs, type CliSpec } from './actions/cliHandoffs.ts';
@@ -20,6 +21,8 @@ import { UserError } from './userError.ts';
 
 export const CLI_NAME: Readonly<Record<string, string>> = { claude: 'Claude Code', codex: 'Codex', copilot: 'GitHub Copilot' };
 export const MANAGED_SOURCE = 'managed';
+/** Longer Claude instructions (attached docs) go through a file: Windows caps a command line at 32,767 characters. */
+const MAX_ARGV_INSTRUCTIONS = 8000;
 
 export type CliVendor = ManagedVendor;
 
@@ -82,9 +85,10 @@ export interface TowerCliDeps {
   readonly openTeamMember: (agentId: string, vendor: CliVendor) => Promise<{ message: string }> | undefined;
 }
 
-/** What a managed agent was launched with that its CLI session needs too: its MCP servers and plugins. */
-function launchExtras(launch: ManagedLaunch): Pick<CliRequest, 'mcpServers' | 'remoteMcpServers' | 'plugins' | 'env'> {
+/** What a managed agent was launched with that its CLI session needs too: role, docs and skills, MCP servers and plugins. */
+function launchExtras(launch: ManagedLaunch): Pick<CliRequest, 'appendSystemPrompt' | 'mcpServers' | 'remoteMcpServers' | 'plugins' | 'env'> {
   return {
+    appendSystemPrompt: launch.appendSystemPrompt,
     mcpServers: launch.mcpServers && Object.keys(launch.mcpServers).length ? launch.mcpServers : undefined,
     remoteMcpServers: launch.remoteMcpServers && Object.keys(launch.remoteMcpServers).length ? launch.remoteMcpServers : undefined,
     plugins: launch.vendor === 'claude' && launch.plugins?.length ? launch.plugins : undefined,
@@ -101,7 +105,7 @@ export function requireCli(vendor: CliVendor): void {
 }
 
 /** Codex reads the team token from its environment (forwarded by name); Claude reads it from a private MCP config file. */
-function cliSpec(request: CliRequest, mcpConfigPath: string | undefined): CliSpec {
+function cliSpec(request: CliRequest, mcpConfigPath: string | undefined, instructionsPath: string | undefined): CliSpec {
   if (request.vendor === 'codex') {
     if (!request.sessionId) throw new UserError('Codex sessions can only be continued, not started, from here.');
     return {
@@ -125,6 +129,7 @@ function cliSpec(request: CliRequest, mcpConfigPath: string | undefined): CliSpe
       model: request.model,
       mcpConfig: mcpConfigPath,
       appendSystemPrompt: request.appendSystemPrompt,
+      appendSystemPromptFile: instructionsPath,
       plugins: request.plugins,
     }),
     cwd: request.cwd,
@@ -331,11 +336,16 @@ export class TowerCli {
     const mcpFile = request.vendor === 'claude' && (request.mcpServers || request.remoteMcpServers)
       ? JSON.stringify(claudeMcpConfig(request.mcpServers ?? {}, secrets, request.remoteMcpServers ?? {}, true))
       : undefined;
+    const instructions = request.vendor === 'claude' ? waystationInstructions(request) : '';
+    const instructionsFile = instructions.length > MAX_ARGV_INSTRUCTIONS ? instructions : undefined;
     let ticketId: string;
     try {
       ticketId = cliSessions.create(
-        (sidecarPath) => cliSpec(request, mcpFile ? sidecarPath('mcp.json') : undefined),
-        { label }, finish, mcpFile ? { 'mcp.json': mcpFile } : {},
+        (sidecarPath) => cliSpec(
+          request, mcpFile ? sidecarPath('mcp.json') : undefined, instructionsFile ? sidecarPath('instructions.md') : undefined,
+        ),
+        { label }, finish,
+        { ...(mcpFile ? { 'mcp.json': mcpFile } : {}), ...(instructionsFile ? { 'instructions.md': instructionsFile } : {}) },
       );
     } catch (error) {
       if (prepared.agentId) notifier.revoke(prepared.agentId);

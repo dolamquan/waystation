@@ -9,6 +9,11 @@ import type { ManagedLaunch, RemoteMcpServer, StdioMcpServer } from '../managed/
 /** Bad input from the operator: the API answers 400 with the message. */
 export class LibraryInputError extends Error {}
 
+/** A refusal with its own HTTP status, such as 404 or 429. `retryAfterSeconds` becomes the Retry-After header. */
+export class RequestError extends LibraryInputError {
+  constructor(readonly status: number, message: string, readonly retryAfterSeconds?: number) { super(message); }
+}
+
 // ---- loadout ------------------------------------------------------------------------------------
 
 /** What an agent carries beyond its prompt. Every field lists library ids. */
@@ -88,6 +93,25 @@ export interface ContextDocInput {
   readonly filename?: string;
   readonly content: string;
 }
+
+// ---- scopes: which agents a skill or doc is pre-selected for --------------------------------------
+
+export type ScopedKind = 'skill' | 'doc';
+
+export type LibraryScope =
+  /** Only when the operator picks it. */
+  | { readonly mode: 'manual' }
+  | { readonly mode: 'all' }
+  /** Agents started in one of these folders (absolute paths) or below it. */
+  | { readonly mode: 'projects'; readonly projects: readonly string[] };
+
+/** Scopes by item id. Items left out are manual. */
+export interface LibraryScopesView {
+  readonly skills: Readonly<Record<string, LibraryScope>>;
+  readonly docs: Readonly<Record<string, LibraryScope>>;
+}
+
+export type ScopedLoadout = Pick<LaunchLoadout, 'skillIds' | 'docIds'>;
 
 // ---- MCP servers & plugins (agent C) ------------------------------------------------------------
 

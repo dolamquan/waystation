@@ -1,7 +1,10 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ConfigError, parseRepoRules, remoteOf, repoConfig, type Config, type RepoConfig, type RepoRules, type VendorName } from './config.ts';
+import { lessonFrom, lessonSection, type Lesson } from './lessons.ts';
+import { buildLevel, modelFor, shouldUseOwnChoice, type Level } from './models.ts';
 import { BranchMoved, Mirror, PatchError, PushRefused } from './git.ts';
+import { restFor } from './quota.ts';
 import type { Ticket, TicketEvent } from './pipeline.ts';
 import { branchFor, type Publisher } from './publisher.ts';
 import type { AgentResult, Sandbox } from './sandbox.ts';
@@ -25,6 +28,9 @@ export interface StageContext {
   readonly recordProgress: (from: Ticket, work: { readonly sha: string; readonly base: string; readonly main: string; readonly by: string }) => void;
   /** Called after every agent run with what the vendor said about its plan limits, if anything. */
   readonly recordUsage: (vendor: VendorName, limits: readonly PlanLimit[]) => void;
+  /** Notes which model a run uses. Null means the agent's own choice. */
+  readonly recordModel: (runId: number, model: string | null) => void;
+  readonly lessonsFor: (repo: string) => readonly Lesson[];
 }
 
 export interface StageJob {
@@ -67,7 +73,7 @@ export async function rulesAt(mirror: Mirror, repo: RepoConfig, sha: string): Pr
   return parseRepoRules(text);
 }
 
-export function builderPrompt(ticket: Ticket, rules: RepoRules): string {
+export function builderPrompt(ticket: Ticket, rules: RepoRules, lessons: readonly Lesson[] = []): string {
   const section = (title: string, body: string): string => `## ${title}\n\n${body}\n`;
   const checks = [...(rules.setup ? [`setup: ${rules.setup}`] : []), ...rules.checks.map(check => `${check.name}: ${check.run}`)];
   const decisions = ticket.decisions.map(entry => `- ${entry.question}\n  Answer: ${entry.answer}`);
@@ -76,6 +82,7 @@ export function builderPrompt(ticket: Ticket, rules: RepoRules): string {
     section(`Ticket ${ticket.id}: ${ticket.title}`, ticket.body),
     section('Acceptance criteria', ticket.acceptance.map(item => `- ${item}`).join('\n')),
     section('Checks that will run on your work', checks.map(line => `- ${line}`).join('\n')),
+    ...lessonSection(lessons),
     ...(decisions.length ? [section('Decisions already made by the owner', decisions.join('\n'))] : []),
     ...(ticket.candidate ? [section('Earlier work', 'The folder already contains your work from an earlier attempt. Continue from it.')] : []),
     ...(ticket.feedback ? [section('What went wrong with the last attempt', `Fix the cause. If the reviewer is mistaken, leave that part as it is and say why in your summary.\n\n\`\`\`\n${ticket.feedback}\n\`\`\``)] : []),
@@ -112,17 +119,18 @@ function lineSink(parser: Pick<OutputParser, 'line'>, path: string): { write(chu
   };
 }
 
-export interface AgentTask<T> { readonly mirror: Mirror; readonly start: string; readonly prompt: string; readonly minutes: number; readonly spec: OutputSpec<T> }
+export interface AgentTask<T> { readonly mirror: Mirror; readonly start: string; readonly prompt: string; readonly minutes: number; readonly spec: OutputSpec<T>; readonly level: Level }
+interface Attempt<T> { readonly result: AgentResult; readonly outcome: AgentOutcome<T>; /** Its plan is too full to go on. */ readonly mustRest: boolean }
 
-/** One agent run in a container. */
-export async function runVendor<T>(ctx: StageContext, job: StageJob, vendor: Vendor, task: AgentTask<T>): Promise<{ result: AgentResult; outcome: AgentOutcome<T> }> {
+async function runOnce<T>(ctx: StageContext, job: StageJob, vendor: Vendor, task: AgentTask<T>, model: string | undefined): Promise<Attempt<T>> {
   const { config, sandbox, now } = ctx;
   const { mirror, start, prompt, minutes, spec } = task;
   const parser = vendor.parser(spec);
+  ctx.recordModel(job.runId, model ?? null);
   mkdirSync(join(config.home, 'logs'), { recursive: true });
   const sink = lineSink(parser, logPath(config, job.runId));
   const result = await sandbox.runAgent({
-    runId: `run${job.runId}`, bundle: await mirror.bundle(start), start, command: vendor.command(config.models[vendor.name], spec.jsonSchema),
+    runId: `run${job.runId}`, bundle: await mirror.bundle(start), start, command: vendor.command(model, spec.jsonSchema),
     prompt, timeoutMs: minutes * MINUTE, signal: job.signal, wrapUp: job.wrapUp,
     onStdout: chunk => sink.write(chunk),
   }, files => vendor.absorb(files));
@@ -131,7 +139,15 @@ export async function runVendor<T>(ctx: StageContext, job: StageJob, vendor: Ven
   const outcome: AgentOutcome<T> = result.timedOut
     ? { kind: 'error', message: `it did not finish within ${minutes} minutes.` }
     : parser.finish(result, now());
-  return { result, outcome };
+  return { result, outcome, mustRest: restFor(parser.limits(), config.limits, now()) !== null };
+}
+
+/** One agent run in a container. If the plan does not include the model picked for it, the agent's own choice does the work. */
+export async function runVendor<T>(ctx: StageContext, job: StageJob, vendor: Vendor, task: AgentTask<T>): Promise<Attempt<T>> {
+  const model = modelFor(ctx.config, vendor.name, task.level);
+  const first = await runOnce(ctx, job, vendor, task, model);
+  if (job.wrapUp.aborted || job.signal.aborted || first.mustRest || !shouldUseOwnChoice(model, first.outcome)) return first;
+  return runOnce(ctx, job, vendor, task, undefined);
 }
 
 const commitMessage = (ticket: Ticket): string => `${ticket.title}\n\nFoundry-Ticket: ${ticket.id}`;
@@ -158,7 +174,7 @@ async function saveWork(ticket: Ticket, origin: Origin, by: VendorName, output: 
   }
   if (output.status === 'needs_decision' && output.question) return asEvent({ kind: 'needs_decision', question: output.question, sha, base, main, by });
   if (await mirror.sameTree(sha, base)) return failed('The builder finished without changing anything.');
-  return asEvent({ kind: 'built', sha, base, main, summary: output.summary, by });
+  return asEvent({ kind: 'built', sha, base, main, summary: output.summary, by, lesson: lessonFrom(ticket, output.lesson) });
 }
 
 export async function build(ctx: StageContext, job: StageJob, vendor: Vendor): Promise<BuildResult> {
@@ -178,7 +194,7 @@ export async function build(ctx: StageContext, job: StageJob, vendor: Vendor): P
   }
 
   const { result, outcome } = await runVendor(ctx, job, vendor, {
-    mirror, start: origin.start, prompt: builderPrompt(ticket, origin.rules), minutes: config.limits.buildMinutes, spec: BUILD_OUTPUT,
+    mirror, start: origin.start, prompt: builderPrompt(ticket, origin.rules, ctx.lessonsFor(ticket.repo)), minutes: config.limits.buildMinutes, spec: BUILD_OUTPUT, level: buildLevel(ticket),
   });
   if (job.wrapUp.aborted) {
     await saveProgress(ctx, ticket, origin, vendor.name, result.patch);

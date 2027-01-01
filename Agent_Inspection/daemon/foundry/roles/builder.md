@@ -16,3 +16,7 @@ Finish with the structured result:
 - `status: "needs_decision"` when the ticket leaves open a choice that is expensive to undo: a product decision, a new
   dependency or service, a data format, or a conflict in the requirements. Give the question, the options and your
   recommendation. Settle small choices yourself and mention them in the summary.
+
+`lesson` is for the agents that work on later tickets in this repo. If you were corrected, by a failed check, a reviewer or the
+owner, write one general sentence that would have prevented it, such as "Dates in this repo are stored in UTC". Leave it empty if
+nothing was corrected, if it only matters to this ticket, or if the lessons below already say it.

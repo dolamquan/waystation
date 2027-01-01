@@ -1,9 +1,11 @@
+import type { IncomingMessage } from 'node:http';
 import type { Tower } from '../../tower.ts';
 import { bodyOf, headerOf, r, type Route } from './route.ts';
 import { LibraryInputError } from '../../library/types.ts';
 import { METRICS_RANGES, METRICS_SOURCES, type MetricsRange } from '../../../shared/agentRunMetrics.ts';
 import { metricsWindow } from '../../architecture/runMetrics.ts';
 import { settleRun } from '../../automation/agentInvoke.ts';
+import { AppAccess } from '../../architecture/appAccess.ts';
 
 const MAX_TZ_OFFSET_MIN = 14 * 60;
 
@@ -77,18 +79,36 @@ export function agentPlatformRoutes(tower: Tower): Route[] {
 /** Longest a webhook caller may hold the request open waiting for the agent's answer. */
 export const MAX_WEBHOOK_WAIT_SECONDS = 120;
 
+function waitSecondsOf(url: URL): number {
+  const raw = url.searchParams.get('wait'); const wait = raw === null ? 0 : Number(raw);
+  if (!Number.isFinite(wait) || wait < 0 || wait > MAX_WEBHOOK_WAIT_SECONDS) throw new LibraryInputError(`wait must be between 0 and ${MAX_WEBHOOK_WAIT_SECONDS} seconds.`);
+  return wait;
+}
+const bearerOf = (req: IncomingMessage): string => headerOf(req, 'authorization')?.replace(/^Bearer\s+/i, '') ?? '';
+
+/**
+ * For other applications: POST /agent/apps/:id/runs[?wait=seconds] with {"input":"question"}, then
+ * GET /agent/apps/:id/runs/:runId[?wait=seconds] to collect an answer that was not ready in time.
+ */
+function appAccessRoutes(tower: Tower): Route[] {
+  const apps = new AppAccess(tower.library.agentPlatform, tower.library.agentRuns);
+  const target = (req: IncomingMessage) => { const url = new URL(req.url!, 'http://localhost'); const [, , , id, , runId] = url.pathname.split('/'); return { id, runId, wait: waitSecondsOf(url) }; };
+  return [
+    r('POST', '/agent/apps/:id/runs', ({ req, body }) => { const { id, wait } = target(req); return apps.ask(id, bearerOf(req), bodyOf(body).input, wait); }),
+    r('GET', '/agent/apps/:id/runs/:runId', ({ req }) => { const { id, runId, wait } = target(req); return apps.read(id, bearerOf(req), runId, wait); }),
+  ];
+}
+
 /**
  * POST /agent/agent-platform/:id/invoke[?wait=seconds]. Without `wait` it returns the queued run at once. With it, the
  * response holds until the run finishes (or the wait ends) and includes the agent's output when it succeeded.
  */
 export function agentPlatformBridgeRoutes(tower: Tower): Route[] {
-  return [r('POST', '/agent/agent-platform/:id/invoke', async ({ req }) => {
+  return [...appAccessRoutes(tower), r('POST', '/agent/agent-platform/:id/invoke', async ({ req }) => {
     const url = new URL(req.url!, 'http://localhost');
     const id = url.pathname.split('/')[3];
-    const rawWait = url.searchParams.get('wait');
-    const wait = rawWait === null ? 0 : Number(rawWait);
-    if (!Number.isFinite(wait) || wait < 0 || wait > MAX_WEBHOOK_WAIT_SECONDS) throw new LibraryInputError(`wait must be between 0 and ${MAX_WEBHOOK_WAIT_SECONDS} seconds.`);
-    const started = tower.library.agentPlatform.invokeWebhook(id, headerOf(req, 'authorization')?.replace(/^Bearer\s+/i, '') ?? '');
+    const wait = waitSecondsOf(url);
+    const started = tower.library.agentPlatform.invokeWebhook(id, bearerOf(req));
     if (!wait) return started;
     const run = await settleRun(runId => tower.library.agentRuns.get(runId), started.runId, wait);
     return { runId: run.id, status: run.status, ...(run.status === 'succeeded' && run.output ? { output: run.output } : {}), ...(run.error ? { error: run.error } : {}) };

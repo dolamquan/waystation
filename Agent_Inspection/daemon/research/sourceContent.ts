@@ -32,7 +32,7 @@ export function addressOf(raw: unknown): string {
   return arxiv ? `https://arxiv.org/abs/${arxiv}` : target;
 }
 
-export async function readLink(raw: unknown, send: Fetcher | undefined, readGoogle: (link: GoogleLink) => Promise<GoogleText>): Promise<NewSource> {
+export async function readLink(raw: unknown, send: Fetcher | undefined, readGoogle: (link: GoogleLink) => Promise<GoogleText>, maxBytes = MAX_SOURCE_BYTES): Promise<NewSource> {
   const url = addressOf(raw);
   const google = googleLink(raw);
   if (google) {
@@ -40,7 +40,7 @@ export async function readLink(raw: unknown, send: Fetcher | undefined, readGoog
     return { extracted, kind: 'web', url, title: title || 'Google document', googleDoc: true };
   }
   const arxiv = arxivIdOf(url);
-  const [file, paper] = await Promise.all([download(sourceUrl(raw), send), arxiv ? arxivDetails(arxiv, send) : undefined]);
+  const [file, paper] = await Promise.all([download(sourceUrl(raw), send, maxBytes), arxiv ? arxivDetails(arxiv, send) : undefined]);
   const details = paper ? { title: paper.title, authors: paper.authors, year: paper.year } : undefined;
   if (isPdf(file.bytes)) {
     const extracted = await pdfToText(file.bytes);

@@ -9,6 +9,7 @@ export const VENDOR_NAMES = ['codex', 'claude'] as const;
 export type VendorName = (typeof VENDOR_NAMES)[number];
 
 const stepSchema = z.string().min(1).max(2_000);
+const modelName = z.string().regex(/^[A-Za-z0-9][\w.:[\]-]*$/);
 const repoRulesSchema = z.strictObject({
   setup: stepSchema.optional(),
   checks: z.array(z.strictObject({ name: z.string().min(1).max(80), run: stepSchema })).min(1).max(20),
@@ -36,7 +37,8 @@ const configSchema = z.strictObject({
   refiners: z.array(z.enum(VENDOR_NAMES)).min(1).default(['claude', 'codex']),
   /** Who may review. Always another agent than the one that did the work. An empty list turns reviews off. */
   reviewers: z.array(z.enum(VENDOR_NAMES)).default(['claude', 'codex']),
-  models: z.partialRecord(z.enum(VENDOR_NAMES), z.string().regex(/^[A-Za-z0-9][\w.:[\]-]*$/)).default({}),
+  /** One model for everything, or one per difficulty. "default" means the agent's own choice. */
+  models: z.partialRecord(z.enum(VENDOR_NAMES), z.union([modelName, z.strictObject({ simple: modelName.optional(), normal: modelName.optional(), hard: modelName.optional() })])).default({}),
   limits: z.strictObject({
     buildMinutes: z.number().positive().max(240).default(45),
     refineMinutes: z.number().positive().max(240).default(20),

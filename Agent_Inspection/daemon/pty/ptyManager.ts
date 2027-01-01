@@ -6,6 +6,7 @@ import {
   ConsoleInputError, SESSION_ID, isConsoleKind,
   type ConsoleAttention, type ConsoleInfo, type ConsoleKind, type ConsoleServerMessage, type PtyHandle, type PtySpawn, type SavedConsoleSpec,
 } from './types.ts';
+import { attentionAfterInput, readCodexSignals } from './codexSignals.ts';
 import { CODEX_TERMINAL_FLAGS } from '../managed/cliCommands.ts';
 import type { ConsoleStore } from './consoleStore.ts';
 import { DEFAULT_CONSOLE_LIMIT } from './consoleLimit.ts';
@@ -104,6 +105,8 @@ interface Entry {
   info: ConsoleInfo;
   readonly handle: PtyHandle;
   scrollback: string;
+  /** The start of a Codex notification whose end has not been printed yet. */
+  signalCarry: string;
   readonly listeners: Set<(message: ConsoleServerMessage) => void>;
   /** The pseudo-terminal's current grid, told to each viewer so they all draw the same layout. */
   size: { readonly cols: number; readonly rows: number };
@@ -328,6 +331,7 @@ export class PtyManager extends EventEmitter {
       },
       handle,
       scrollback: '',
+      signalCarry: '',
       listeners: new Set(),
       size: { cols: request.cols, rows: request.rows },
       localViewers: 0,
@@ -336,7 +340,10 @@ export class PtyManager extends EventEmitter {
       ...(request.sessionId ? { sessionId: request.sessionId } : {}),
     };
     this.entries.set(entry.info.id, entry);
-    handle.onData((data) => this.output(entry, data));
+    handle.onData((data) => {
+      this.output(entry, data);
+      if (entry.info.kind === 'codex') this.readSignals(entry, data);
+    });
     handle.onExit((code) => this.exited(entry, code));
     this.persist();
     this.emit('changed', this.list());
@@ -367,6 +374,13 @@ export class PtyManager extends EventEmitter {
     const entry = this.entries.get(id);
     if (!entry || entry.info.state !== 'running' || data.length > MAX_INPUT_CHARS) return;
     entry.handle.write(data);
+    if (entry.info.kind === 'codex') this.setAttention(id, attentionAfterInput(entry.info.attention, data));
+  }
+
+  private readSignals(entry: Entry, data: string): void {
+    const { attention, carry } = readCodexSignals(entry.signalCarry, data);
+    entry.signalCarry = carry;
+    if (attention) this.setAttention(entry.info.id, attention);
   }
 
   /**
@@ -395,10 +409,10 @@ export class PtyManager extends EventEmitter {
     return entry?.info.state === 'running' ? entry.handle.pid : undefined;
   }
 
-  /** Records what the console's CLI reported through its hooks (Claude Code only); undefined clears it. */
+  /** Records what the console's CLI reported through its hooks (Claude Code) or notifications (Codex); undefined clears it. */
   setAttention(id: string, value: ConsoleAttention | undefined): void {
     const entry = this.entries.get(id);
-    if (!entry || entry.info.kind !== 'claude' || entry.info.state !== 'running' || entry.info.attention === value) return;
+    if (!entry || entry.info.kind === 'shell' || entry.info.state !== 'running' || entry.info.attention === value) return;
     const { attention: _previous, ...rest } = entry.info;
     entry.info = value ? { ...rest, attention: value } : rest;
     this.emit('changed', this.list());

@@ -39,6 +39,7 @@
 .platform-webhook-key h3 { margin: 0 0 8px; font-size: 14px; }
 .platform-webhook-key p { color: var(--text-2); font-size: 12px; line-height: 1.7; max-width: 75ch; }
 .platform-webhook-key code { font: 11px/1.7 var(--mono); overflow-wrap: anywhere; }
+.platform-key-example { margin: 12px 0 0; padding: 12px; font-size: 11px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel-2); border-radius: 8px; }
 .platform-webhook-key label { margin: 16px 0; }
 .platform-capability-test { padding: 24px 0 0; }
 .platform-capability-test h3 { font-size: 14px; font-weight: 550; margin: 0 0 16px; }

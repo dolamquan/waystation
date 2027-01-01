@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -6,7 +6,7 @@ import { request as httpsRequest } from 'node:https';
 
 export type OrganizationRole = 'viewer' | 'operator' | 'admin';
 export interface HostedOrganization { id: string; name: string; upstream: string; token: string; project: string; members: Record<string, OrganizationRole> }
-export interface HostedOptions { publicOrigin: string; proxySecret: string; cookieSecret: string; organizations: HostedOrganization[]; audit: (event: HostedAudit) => void; requestsPerMinute?: number; now?: () => number }
+export interface HostedOptions { publicOrigin: string; proxySecret: string; cookieSecret: string; organizations: HostedOrganization[]; audit: (event: HostedAudit) => void; requestsPerMinute?: number; machineBodyTimeoutMs?: number; now?: () => number }
 export interface HostedAudit { at: number; requestId: string; subject: string; organizationId?: string; method: string; path: string; status: number }
 const COOKIE = '__Host-waystation_org';
 const ROLES = ['viewer', 'operator', 'admin'];
@@ -24,6 +24,23 @@ export function hostedRole(method: string, path: string): OrganizationRole | und
   return;
 }
 
+const MACHINE_STARTS_PER_MINUTE = 60; const MACHINE_READS_PER_MINUTE = 300; const MAX_MACHINE_BODY_BYTES = 64 * 1024;
+const MAX_MACHINE_KEYS = 10_000; const MAX_MACHINE_IN_FLIGHT = 200; const MACHINE_BODY_TIMEOUT_MS = 10_000;
+/** Outlasts the longest `?wait=` (120 seconds) a worker accepts. */
+const MACHINE_TIMEOUT_MS = 150_000;
+interface MachineRoute { organization: string; trigger: string; runs: boolean; upstreamPath: string }
+/**
+ * The only paths reachable without interactive login, each checked by the worker against that trigger's own token:
+ * POST /hooks/:org/:trigger (saved task), POST …/runs (an app's question) and GET …/runs/:run (its answer).
+ */
+function machineRoute(method: string | undefined, url = ''): MachineRoute | undefined {
+  const match = /^\/hooks\/([a-z0-9][a-z0-9-]{0,63})\/([a-zA-Z0-9_-]{1,100})(\/runs(?:\/([a-zA-Z0-9_-]{1,100}))?)?(\?wait=\d{1,3})?$/.exec(url);
+  if (!match) return undefined;
+  const [, organization, trigger, runs, runId, wait = ''] = match;
+  if (method !== (runId ? 'GET' : 'POST')) return undefined;
+  return { organization, trigger, runs: !!runs, upstreamPath: `${runs ? `/agent/apps/${trigger}${runs}` : `/agent/agent-platform/${trigger}/invoke`}${wait}` };
+}
+
 /** Identity is supplied by the private OIDC proxy. The shared secret and overwritten identity header are both required. */
 export function createHostedGateway(options: HostedOptions) {
   const origin = new URL(options.publicOrigin);
@@ -37,6 +54,8 @@ export function createHostedGateway(options: HostedOptions) {
     ids.add(org.id);
   }
   const attempts = new Map<string, { at: number; count: number }>();
+  /** Counted per presented token, so a caller without the real one cannot use up its allowance. */
+  const machineAttempts = new Map<string, { at: number; count: number }>(); let machineInFlight = 0;
   const now = options.now ?? Date.now;
   const sign = (value: string) => createHmac('sha256', options.cookieSecret).update(value).digest('base64url');
   const selectedCookie = (orgId: string, subject: string) => { const value = Buffer.from(JSON.stringify({ orgId, subject, expires: now() + 8 * 3600000 })).toString('base64url'); return `${value}.${sign(value)}`; };
@@ -56,19 +75,27 @@ export function createHostedGateway(options: HostedOptions) {
     try {
       if (req.url === '/healthz') { json(res, 200, { ok: true }); return; }
       if (req.headers.host !== origin.host) { json(res, 403, { error: 'Unrecognized host.' }); return; }
-      const machine = /^\/hooks\/([a-z0-9][a-z0-9-]{0,63})\/([a-zA-Z0-9_-]{1,100})$/.exec(req.url ?? '');
-      if (machine && req.method === 'POST') {
-        const worker = options.organizations.find(o => o.id === machine[1]);
+      const machine = machineRoute(req.method, req.url);
+      if (machine) {
+        const worker = options.organizations.find(o => o.id === machine.organization);
         const authorization = req.headers.authorization;
         if (!worker || typeof authorization !== 'string' || !/^Bearer [a-f0-9]{64}$/.test(authorization) || req.headers.origin !== undefined && req.headers.origin !== origin.origin) { json(res, 403, { error: 'Valid trigger authorization required.' }); return; }
-        subject = `trigger:${machine[2]}`; organizationId = worker.id; path = `/hooks/${worker.id}/${machine[2]}`; res.once('finish', audit);
-        const key = `hook:${worker.id}:${machine[2]}`; const bucket = attempts.get(key);
-        if (!bucket || at - bucket.at >= 60000) attempts.set(key, { at, count: 1 }); else if (++bucket.count > 60) { json(res, 429, { error: 'Trigger rate limit reached.' }, { 'retry-after': '60' }); return; }
-        options.audit({ at, requestId, subject, organizationId, method: 'POST', path, status: 102 });
+        subject = `trigger:${machine.trigger}`; organizationId = worker.id; path = `/hooks/${worker.id}/${machine.trigger}${machine.runs ? '/runs' : ''}`; res.once('finish', audit);
+        const key = `${worker.id}:${machine.trigger}:${req.method}:${createHash('sha256').update(authorization).digest('base64url')}`; const bucket = machineAttempts.get(key);
+        if (!bucket || at - bucket.at >= 60000) { machineAttempts.delete(key); if (machineAttempts.size >= MAX_MACHINE_KEYS) machineAttempts.delete(machineAttempts.keys().next().value!); machineAttempts.set(key, { at, count: 1 }); } else if (++bucket.count > (req.method === 'GET' ? MACHINE_READS_PER_MINUTE : MACHINE_STARTS_PER_MINUTE)) { json(res, 429, { error: 'Trigger rate limit reached.' }, { 'retry-after': '60' }); return; }
+        if (machineInFlight >= MAX_MACHINE_IN_FLIGHT) { json(res, 503, { error: 'Gateway capacity reached. Retry shortly.' }, { 'retry-after': '5' }); return; }
+        machineInFlight++; res.once('close', () => { machineInFlight--; });
+        // Only app questions carry a body onward; a saved-task webhook never forwards what its caller sent.
+        let payload = '{}';
+        if (machine.runs && req.method === 'POST') { const chunks: Buffer[] = []; let size = 0; const slow = setTimeout(() => { res.once('finish', () => req.destroy()); json(res, 408, { error: 'Request body took too long.' }, { connection: 'close' }); }, options.machineBodyTimeoutMs ?? MACHINE_BODY_TIMEOUT_MS);
+          try { for await (const chunk of req) { size += chunk.length; if (size > MAX_MACHINE_BODY_BYTES) { json(res, 413, { error: 'Request too large.' }); return; } chunks.push(chunk); } } finally { clearTimeout(slow); }
+          payload = Buffer.concat(chunks).toString('utf8'); }
+        if (req.method === 'POST') options.audit({ at, requestId, subject, organizationId, method: 'POST', path, status: 102 });
         const upstream = new URL(worker.upstream); const port = upstream.port || (upstream.protocol === 'https:' ? '443' : '80');
-        const proxy = (upstream.protocol === 'https:' ? httpsRequest : httpRequest)(new URL(`/agent/agent-platform/${machine[2]}/invoke`, upstream), { method: 'POST', headers: { host: `127.0.0.1:${port}`, authorization, 'content-type': 'application/json', 'x-waystation-request-id': requestId }, timeout: 15000 }, response => { res.writeHead(response.statusCode ?? 502, { 'content-type': 'application/json', 'cache-control': 'no-store' }); response.pipe(res); });
+        const proxy = (upstream.protocol === 'https:' ? httpsRequest : httpRequest)(new URL(machine.upstreamPath, upstream), { method: req.method, headers: { host: `127.0.0.1:${port}`, authorization, 'content-type': 'application/json', 'x-waystation-request-id': requestId }, timeout: MACHINE_TIMEOUT_MS }, response => { const retryAfter = response.headers['retry-after']; res.writeHead(response.statusCode ?? 502, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(retryAfter ? { 'retry-after': retryAfter } : {}) }); response.pipe(res); });
         proxy.on('timeout', () => proxy.destroy()); proxy.on('error', () => { if (!res.headersSent) json(res, 502, { error: 'Organization worker is unavailable.' }); else res.destroy(); });
-        req.resume(); proxy.end('{}'); return;
+        res.on('close', () => { if (!res.writableFinished) proxy.destroy(); });
+        req.resume(); proxy.end(req.method === 'POST' ? payload : undefined); return;
       }
       const duplicates = ['x-waystation-proxy-secret', 'x-waystation-subject'].some(name => req.rawHeaders.filter((v, i) => i % 2 === 0 && v.toLowerCase() === name).length !== 1);
       if (duplicates || !same(String(req.headers['x-waystation-proxy-secret'] ?? ''), options.proxySecret) || typeof req.headers['x-waystation-subject'] !== 'string') { json(res, 401, { error: 'Authenticate through the configured identity proxy.' }); return; }

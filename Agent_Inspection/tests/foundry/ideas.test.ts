@@ -5,8 +5,8 @@ import { FakeSandbox, FakeVendor, addFile, done, git } from './helpers.ts';
 import { world } from './world.ts';
 
 const text = 'Titles as URLs\nTurn post titles into URL slugs.';
-const step = (title: string, after: number | null = null) => ({ title, body: `${title} please`, acceptance: ['It works'], after });
-const reply = (over: object = {}) => ({ kind: 'ok', output: { status: 'plan', questions: [], spec: 'A slug helper', outOfScope: ['Emoji'], tickets: [step('Add one'), step('Add two', 1)], ...over } }) as const;
+const step = (title: string, after: number | null = null) => ({ title, body: `${title} please`, acceptance: ['It works'], after, difficulty: 'normal' });
+const reply = (over: object = {}) => ({ kind: 'ok', output: { status: 'plan', questions: [], spec: 'A slug helper', outOfScope: ['Emoji'], tickets: [step('Add one'), step('Add two', 1)], lesson: '', ...over } }) as const;
 const asking = reply({ status: 'questions', questions: [{ text: 'Keep accents?', options: ['Yes', 'No'], recommendation: 'No' }], spec: '', tickets: [] });
 
 describe.concurrent('an idea', () => {

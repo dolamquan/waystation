@@ -50,7 +50,9 @@ The CA is available only to the dependency-install step and is not copied into t
 
 ## Machine triggers
 
-Interactive APIs require OIDC login. Machine webhooks use the narrower route `POST https://<PUBLIC_HOST>/hooks/<organization-id>/<trigger-id>` with the trigger's generated bearer token. This route bypasses interactive login but forwards only to that organization's trigger-invocation endpoint, where the worker verifies the token, enabled state and production release. It cannot select arbitrary API routes. The configured trigger supplies the task; request bodies are not interpreted as agent instructions. Rotate/revoke trigger keys from the organization UI. Use the hosted URL above rather than the worker-local path returned by older clients.
+Interactive APIs require OIDC login. Machine webhooks use the narrower route `POST https://<PUBLIC_HOST>/hooks/<organization-id>/<trigger-id>` with the trigger's generated bearer token. This route bypasses interactive login but forwards only to that organization's trigger-invocation endpoint, where the worker verifies the token, enabled state and production release. It cannot select arbitrary API routes. The configured trigger supplies the task; request bodies are not interpreted as agent instructions. Add `?wait=60` (up to 120 seconds) to receive the answer. Rotate/revoke trigger keys from the organization UI. Use the hosted URL above rather than the worker-local path returned by older clients.
+
+Applications that send their own questions use an **Application** trigger and its app key: `POST /hooks/<organization-id>/<trigger-id>/runs?wait=60` with `{"input":"question"}`, then `GET /hooks/<organization-id>/<trigger-id>/runs/<run-id>` to collect a longer run. The gateway limits each trigger to 60 POSTs and 300 GETs a minute for each token and bodies to 64 KB, and records both in the audit log without the question. See [Call an agent from your own application](agent-platform.md#call-an-agent-from-your-own-application) for approvals, limits and shared-memory advice.
 
 ## Operations and acceptance
 

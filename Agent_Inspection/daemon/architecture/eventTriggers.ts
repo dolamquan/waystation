@@ -19,7 +19,7 @@ export const EVENT_POLL_MS = 15_000;
 export const MIN_EVENT_INTERVAL_MS = 2 * 60_000;
 const GIT_TIMEOUT_MS = 10_000;
 const FIELD_MAX = 300;
-const FINISHED: readonly AgentStatus[] = ['idle', 'stopped', 'waiting'];
+const FINISHED: readonly AgentStatus[] = ['idle', 'stopped'];
 
 export interface CommitInfo { readonly sha: string; readonly subject: string; readonly branch: string }
 export interface EventPlatform {
@@ -117,7 +117,8 @@ export class EventTriggers {
     const own = this.sources.runAgentIds();
     for (const agent of this.sources.agents()) {
       const previous = this.statuses.get(agent.id);
-      this.statuses.set(agent.id, agent.status);
+      // Stopped on an approval or question is still mid-turn.
+      this.statuses.set(agent.id, agent.status === 'waiting' ? 'busy' : agent.status);
       if (previous !== 'busy' || !FINISHED.includes(agent.status) || own.has(agent.id)) continue;
       const key = projectKey(agent.cwd ?? agent.project);
       const matching = triggers.filter(t => key !== undefined && projectKey(t.project) === key);

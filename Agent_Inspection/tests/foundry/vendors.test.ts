@@ -7,7 +7,7 @@ import { BUILD_OUTPUT_JSON_SCHEMA, type AgentOutcome, type OutputParser } from '
 import { tempDir } from './helpers.ts';
 
 const NOW = 1_000_000;
-const output = { status: 'done', summary: 'Added it', question: null };
+const output = { status: 'done', summary: 'Added it', question: null, lesson: '' };
 const read = (parser: OutputParser, events: unknown[], code = 0, stderr = ''): AgentOutcome => {
   events.forEach(event => parser.line(typeof event === 'string' ? event : JSON.stringify(event)));
   return parser.finish({ code, stderr }, NOW);

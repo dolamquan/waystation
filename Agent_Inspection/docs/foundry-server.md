@@ -50,7 +50,8 @@ On the laptop, `node daemon/foundry/deploy/address.mjs` prints the address to op
 so do not share it. In the **Foundry** tab, add your repos, connect your phone and press **Start Foundry**. From then on it starts by
 itself after a crash or a reboot, until you press **Stop Foundry**. Your phone needs only Telegram.
 
-Repos must be on the laptop or on GitHub. For `publish: github`, copy the App's key straight to `~/.foundry/secrets/github-app.pem`.
+Repos must be on the laptop or on GitHub. For GitHub, use the App you already have: **Add repo → On GitHub → I already
+have a GitHub App**, with a new key from its settings page. The button that creates an App needs a browser on the laptop itself.
 
 To allow SSH only through Tailscale, first check that the `ssh` above works over Tailscale, then run
 `sudo ufw allow in on tailscale0 && sudo ufw delete allow OpenSSH`.

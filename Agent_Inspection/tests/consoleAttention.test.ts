@@ -9,7 +9,7 @@ describe('attentionForHook', () => {
     ['PreToolUse', {}, 'working'],
     ['PostToolUse', {}, 'working'],
     ['Notification', { notification_type: 'permission_prompt' }, 'needs-you'],
-    ['Notification', { notification_type: 'idle_prompt' }, 'needs-you'],
+    ['Notification', { notification_type: 'idle_prompt' }, 'ready'],
     ['Notification', {}, 'needs-you'],
     ['Notification', { notification_type: 'auth_success' }, undefined],
     ['Stop', {}, 'ready'],

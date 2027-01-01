@@ -47,6 +47,31 @@ describe('ClaudeSessionsCollector', () => {
     expect(collector.sessionFileFor(SESSION)?.pid).toBe(100);
   });
 
+  it('shows a session as waiting from its permission prompt until it moves on or goes idle', async () => {
+    const { sessionsDir, projectsDir } = claudeFixture();
+    const registry = new AgentRegistry();
+    const collector = new ClaudeSessionsCollector({
+      registry, sessionsDir, projectsDir, hooksInstalled: () => true, isIntercepting: () => false, isAlive: (pid) => pid === 100,
+    });
+    const status = () => registry.get(`claude:${SESSION}`)?.status;
+    await collector.scan();
+    collector.noteAsking(SESSION, true);
+    expect(status()).toBe('waiting');
+    await collector.scan();
+    expect(status()).toBe('waiting');
+    collector.noteAsking(SESSION, false);
+    expect(status()).toBe('busy');
+
+    collector.noteAsking(SESSION, true);
+    const file = { pid: 100, sessionId: SESSION, cwd: 'C:\\work\\My Project' };
+    writeFileSync(join(sessionsDir, '100.json'), JSON.stringify({ ...file, status: 'idle' })); // refused: no hook event
+    await collector.scan();
+    expect(status()).toBe('idle');
+    writeFileSync(join(sessionsDir, '100.json'), JSON.stringify({ ...file, status: 'busy' }));
+    await collector.scan();
+    expect(status()).toBe('busy');
+  });
+
   it('keeps the last good parse when a session file is half-written', async () => {
     const { sessionsDir, projectsDir } = claudeFixture();
     const registry = new AgentRegistry();

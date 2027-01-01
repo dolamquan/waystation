@@ -10,7 +10,8 @@ idea → plan (agent asks, you review) → approve (you) → build (agent) → c
 
 The code is in `daemon/foundry`. Everything happens in Waystation's **Foundry** tab:
 
-1. **Add repo.** Give the folder of a git repo on this machine and the command that checks it. Agents only see committed work.
+1. **Add repo.** Pick a repo on GitHub, or give the folder of one on this machine, and the command that checks it. Agents only see
+   committed work.
 2. **New idea.** Describe it roughly. An agent reads the repo, asks up to 3 questions at a time, and writes a plan split into
    tickets. Ask for changes as often as you like. Nothing is built until you approve. **New ticket** skips this step.
 3. **Start Foundry.** It works through everything approved until you stop it. Ready work goes to whichever agent is free: Claude
@@ -27,6 +28,24 @@ back to the builder, within the same two repairs; smaller notes are only recorde
 ticket waits for you: read its findings, then try again or choose **Publish it anyway**. When no second agent is signed in, or it will
 be out for more than 6 hours, the work is published and marked as not reviewed. Work that a reviewer already sent back is never
 published that way: it waits for you. `reviewers: []` in `config.yml` turns reviews off.
+
+**Which model.** The planner marks each ticket as simple, normal or hard, and the plan you approve shows it. Simple tickets are built by
+a cheaper model, hard ones by the strongest, and the rest by the agent's everyday model. Every repair moves one step up. Reviews
+never use the cheaper model. If your plan does not include a model, or its own limit is used up, the agent's everyday model does the
+work. Each run in a ticket shows the model Foundry asked for. To choose yourself, in `config.yml`:
+
+```yaml
+models:
+  codex: { simple: gpt-6-luna, hard: gpt-6.2-astra }   # the defaults; normal is what the agent itself picks
+  claude: { simple: haiku, hard: default }             # "default" means the agent's own choice
+  # codex: gpt-6.2-sol                                 # or one model for everything
+```
+
+**Lessons.** An agent that was corrected by a check, a reviewer or you writes down what would have prevented it. Once you
+approved the plan or the work is merged, later work in that repo starts with that lesson. With `merge: false` Foundry cannot see that, so
+only plans and you add lessons. **Lessons** lists them: forget the wrong ones and add your
+own. A repo keeps about 30; yours are never dropped. Lessons from a merge you undo are forgotten. The reviewer only gets the ones
+you wrote, so one agent cannot talk another into going easy.
 
 **Your share of the plans.** After each run Foundry reads how much of the plan is used, where the agent reports it. From 70% of the
 5-hour limit or 90% of the weekly one, that agent rests until the limit resets, so the rest stays yours. Change this with
@@ -113,8 +132,12 @@ checks:                     # no network
   - { name: test, run: npm test }
 ```
 
-With `publish: branch`, Foundry only pushes `foundry/ticket-N` to the remote. With `publish: github`, it opens a pull
-request and needs a GitHub App: create one with **Contents** and **Pull requests** set to read and write, **Checks** and
+**GitHub.** With `publish: branch`, Foundry only pushes `foundry/ticket-N` to the remote. With `publish: github`, it opens a pull request
+and needs its own GitHub App. **Add repo → On GitHub** creates it: press the button, confirm on GitHub, and choose which repos it may
+use. Foundry saves the key in `secrets/github-app.pem`.
+
+That needs a browser on the machine Waystation runs on. For a second machine, open the App's settings on GitHub, choose **Generate a
+private key**, and enter the App ID and that key under **I already have a GitHub App**. To do it all by hand, create an App with **Contents** and **Pull requests** set to read and write, **Checks** and
 **Commit statuses** set to read-only, and no webhook. Install it on the repos you choose, put its ID under `github.appId`, and save its key as `secrets/github-app.pem`.
 
 ## Use

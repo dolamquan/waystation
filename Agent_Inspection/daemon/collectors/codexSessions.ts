@@ -6,6 +6,7 @@ import type { AgentRegistry } from '../domain/registry.ts';
 import { projectName } from '../domain/text.ts';
 import { JsonlTailer } from './jsonlTail.ts';
 import { activityFromEvent } from '../../shared/plainActivity.ts';
+import { isAskingOperator, trackCodexAsk, type CodexAsk } from './codexApprovals.ts';
 import { normalizeCodexLine, parseCodexSessionMeta, type CodexSessionMeta } from './normalizers.ts';
 import { hasCodexBackend, hasCodexExecProcess, type ProcInfo } from './processScanner.ts';
 import { UsageMeter, codexRolloutModel, codexRolloutUsage } from '../usage/usageMeter.ts';
@@ -25,6 +26,7 @@ interface RolloutState {
   taskTitle?: string;
   lastEventAt?: number;
   turnOpen: boolean;
+  ask: CodexAsk;
   mtimeMs: number;
 }
 
@@ -116,6 +118,8 @@ export class CodexSessionsCollector {
     private readonly sessionsRoot = join(paths.codexHome, 'sessions'),
     private readonly locksDir = join(paths.codexHome, 'thread-writer-locks'),
     private readonly lockHeld: ThreadLockProbe = threadLockHeld,
+    /** A Waystation console announces this agent's approvals itself, which is exact; the rollout is only a good guess. */
+    private readonly announcesApprovals: (agentId: string) => boolean = () => false,
   ) {}
 
   start(): void {
@@ -200,12 +204,13 @@ export class CodexSessionsCollector {
       return;
     }
     if (!state) {
-      state = { meta, tailer: new JsonlTailer(file), meter: new UsageMeter(), turnOpen: false, mtimeMs };
+      state = { meta, tailer: new JsonlTailer(file), meter: new UsageMeter(), turnOpen: false, ask: {}, mtimeMs };
       this.rollouts.set(file, state);
     }
     state.mtimeMs = mtimeMs;
     const agentId = `codex:${state.meta.id}`;
     for (const line of await state.tailer.readNew()) {
+      state.ask = trackCodexAsk(state.ask, line);
       const model = codexRolloutModel(line);
       if (model) state.meter.setModel(model);
       const usage = codexRolloutUsage(line);
@@ -244,7 +249,7 @@ export class CodexSessionsCollector {
       sessionId: meta.id,
       cwd: meta.cwd,
       project: projectName(meta.cwd),
-      status: state.turnOpen || recentlyWritten ? 'busy' : 'idle',
+      status: isAskingOperator(state.ask, now) && !this.announcesApprovals(`codex:${meta.id}`) ? 'waiting' : state.turnOpen || recentlyWritten ? 'busy' : 'idle',
       source: meta.parentThreadId ? 'Codex · subagent' : `Codex · ${meta.originator ?? 'unknown'} (likely live)`,
       parentId: meta.parentThreadId ? parent?.id ?? `codex:${meta.parentThreadId}` : undefined,
       subagent: meta.parentThreadId ? { type: meta.agentRole, parentName } : undefined,

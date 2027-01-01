@@ -7,7 +7,7 @@ import type { Tower } from '../tower.ts';
 import { UserError } from '../tower.ts';
 import { TeamAuthError } from '../teams/teamManager.ts';
 import { OpsInputError } from '../ops/templates.ts';
-import { LibraryInputError } from '../library/types.ts';
+import { LibraryInputError, RequestError } from '../library/types.ts';
 import { agentRoutes, libraryRoutes } from './routes/index.ts';
 import { VISUAL_FRAME_CSP, VISUAL_FRAME_HTML, VISUAL_FRAME_PATH } from '../research/visualFrame.ts';
 import { remoteRoutes } from './routes/remote.ts';
@@ -30,6 +30,8 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_MESSAGE_BODY_BYTES = 56 * 1024 * 1024;
 const MESSAGE_ROUTE = /^(?:\/api\/agents\/[^/]+\/instruct|\/api\/files\/write|\/api\/research\/[^/]+\/(?:ask|sources|notes(?:\/[^/]+)?)|\/api\/vaults\/[^/]+\/files)$/;
 const MAX_AGENT_BODY_BYTES = 32 * 1024;
+/** Fits the longest app question (12,000 characters) in any language. */
+const MAX_APP_BODY_BYTES = 64 * 1024;
 const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
 /** A console's own socket: `/pty/<console id>`. Ids are UUIDs. */
 const CONSOLE_SOCKET_PATH = /^\/pty\/([A-Za-z0-9-]{1,64})$/;
@@ -224,6 +226,8 @@ function serveStatic(webDist: string, port: number, urlPath: string, res: Server
       'content-security-policy': contentSecurityPolicy(port),
       'x-frame-options': 'DENY',
       'referrer-policy': 'no-referrer',
+      // Browsers look up the hosts of links ahead of a click, and a name can carry text an agent was talked into writing.
+      'x-dns-prefetch-control': 'off',
     } : {}),
   });
   res.end(readFileSync(file));
@@ -289,7 +293,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
         return;
       }
       // Bridge messages are small (title ≤ 200, body ≤ 8000): don't buffer 1 MB from an unauthenticated caller.
-      sendJson(res, 200, await bridgeRoute.handler({ params: [], body: await readBody(req, MAX_AGENT_BODY_BYTES), req, res }));
+      sendJson(res, 200, await bridgeRoute.handler({ params: [], body: await readBody(req, url.pathname.startsWith('/agent/apps/') ? MAX_APP_BODY_BYTES : MAX_AGENT_BODY_BYTES), req, res }));
       return;
     }
     const isApi = url.pathname.startsWith('/api/') || url.pathname.startsWith('/hook/');
@@ -327,7 +331,11 @@ export function startServer(opts: ServerOptions): Promise<Server> {
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
-      if (error instanceof UserError || error instanceof OpsInputError || error instanceof LibraryInputError) {
+      if (error instanceof RequestError) {
+        if (error.retryAfterSeconds !== undefined && !res.headersSent) res.setHeader('retry-after', String(error.retryAfterSeconds));
+        sendJson(res, error.status, { error: error.message });
+      }
+      else if (error instanceof UserError || error instanceof OpsInputError || error instanceof LibraryInputError) {
         sendJson(res, 400, { error: error.message });
       }
       else if (error instanceof TeamAuthError) sendJson(res, 401, { error: error.message });

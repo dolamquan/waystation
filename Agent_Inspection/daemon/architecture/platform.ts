@@ -1,6 +1,6 @@
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import type { LibraryDeps } from '../library/deps.ts';
-import { LibraryInputError } from '../library/types.ts';
+import { LibraryInputError, RequestError } from '../library/types.ts';
 import { folderRoot } from '../files/folderFiles.ts';
 import { folder } from '../../web/src/stationOffices.ts';
 import { resourceUrl, validateResource, type ToolConfig } from '../../shared/agentResources.ts';
@@ -390,9 +390,9 @@ export class AgentPlatform {
     const run = this.run(d.id, raw.text, 'chat', id, history);
     c.messages.push({ id: randomUUID(), role: 'user', text: run.input, runId: run.id, ts: run.createdAt }); if (c.messages.length === 1) c.title = run.input.slice(0, 80); c.updatedAt = Date.now(); this.deps.store.saveRecord('agent_conversations', c); return { conversation: c, run };
   }
-  run(id: string, input: unknown, source: 'chat' | 'api' | 'interval' | 'webhook' | 'event' | 'mcp' = 'api', conversationId?: string, history: { role: 'user' | 'assistant'; content: string }[] = []) {
+  run(id: string, input: unknown, source: 'chat' | 'api' | 'interval' | 'webhook' | 'event' | 'mcp' = 'api', conversationId?: string, history: { role: 'user' | 'assistant'; content: string }[] = [], triggerId?: string) {
     const d = this.deployment(id); if (d.status !== 'active') throw new LibraryInputError('This deployment is paused. Resume it before starting new work.');
-    return this.runs.enqueue(d.definition, d.nodeId, input, { environment: d.environment, deploymentId: d.id, deploymentVersion: d.version, source, conversationId, history });
+    return this.runs.enqueue(d.definition, d.nodeId, input, { environment: d.environment, deploymentId: d.id, deploymentVersion: d.version, source, conversationId, history, ...(triggerId ? { triggerId } : {}) });
   }
   async testCapability(project: string, id: string, input: unknown, version?: unknown, initialize = false) {
     const c = this.capability(project, id, version); if (c.spec.kind === 'skill') return { instructions: c.spec.instructions, requires: c.spec.requires, message: 'Instructions only. Required tools are checked at deployment.' };
@@ -405,12 +405,12 @@ export class AgentPlatform {
     this.deployment(deploymentId); const previous = id ? this.deps.store.loadRecord<AgentTrigger>('agent_triggers', id) : undefined;
     if (id && (!previous || previous.deploymentId !== deploymentId)) throw new LibraryInputError('Trigger not found.');
     if (previous) return this.updateTrigger(previous, raw);
-    if (!(TRIGGER_KINDS as readonly unknown[]).includes(raw.kind)) throw new LibraryInputError('Choose an interval, webhook, event, Telegram or Slack trigger.');
+    if (!(TRIGGER_KINDS as readonly unknown[]).includes(raw.kind)) throw new LibraryInputError('Choose an interval, webhook, app, event, Telegram or Slack trigger.');
     const kind = raw.kind as TriggerKind; const chat = CHAT_TRIGGER_KINDS.includes(kind);
     const minutes = kind === 'interval' ? integer(raw.intervalMinutes, 1, 10080, 'Interval in minutes') : undefined;
     if (kind === 'event' && !(TRIGGER_EVENTS as readonly unknown[]).includes(raw.event)) throw new LibraryInputError('Choose the event that starts this trigger.');
     if (raw.follow !== undefined && raw.follow !== 'production' && raw.follow !== 'pinned') throw new LibraryInputError('A trigger follows production or stays pinned to its version.');
-    const trigger: AgentTrigger = { id: randomUUID(), deploymentId, name: text(raw.name, 'Trigger name'), kind, text: chat ? '' : text(raw.text, 'Trigger task', 12000), enabled: false, follow: raw.follow === 'pinned' ? 'pinned' : 'production',
+    const trigger: AgentTrigger = { id: randomUUID(), deploymentId, name: text(raw.name, 'Trigger name'), kind, text: chat || kind === 'app' ? '' : text(raw.text, 'Trigger task', 12000), enabled: false, follow: raw.follow === 'pinned' ? 'pinned' : 'production',
       ...(minutes ? { intervalMinutes: minutes, nextAt: Date.now() + minutes * 60000 } : {}), ...(kind === 'event' ? { event: raw.event as TriggerEvent } : {}),
       ...(chat ? { allowFrom: raw.allowFrom === undefined ? [] : chatIds(kind, raw.allowFrom) } : {}), createdAt: Date.now() };
     this.deps.store.saveRecord('agent_triggers', trigger); return trigger;
@@ -435,6 +435,7 @@ export class AgentPlatform {
   fireTrigger(id: string, context?: string) {
     const trigger = this.deps.store.loadRecord<AgentTrigger>('agent_triggers', id); if (!trigger?.enabled) throw new LibraryInputError('Enable this trigger before invoking it.');
     if (CHAT_TRIGGER_KINDS.includes(trigger.kind)) throw new LibraryInputError('Chat triggers run when someone messages the bot.');
+    if (trigger.kind === 'app') throw new LibraryInputError('App access runs when your application sends a question.');
     if (trigger.lastRunId && ACTIVE_AGENT_RUNS.includes(this.runs.get(trigger.lastRunId).status)) throw new LibraryInputError('This trigger already has queued or active work.');
     const target = this.triggerTarget(trigger);
     const task = context ? withEvent(trigger.text, context) : trigger.text;
@@ -487,14 +488,32 @@ export class AgentPlatform {
     return run;
   }
   webhookKey(id: string): { token: string; path: string } {
-    const t = this.deps.store.loadRecord<AgentTrigger>('agent_triggers', id); if (t?.kind !== 'webhook') throw new LibraryInputError('Webhook trigger not found.');
+    const t = this.deps.store.loadRecord<AgentTrigger>('agent_triggers', id); if (t?.kind !== 'webhook' && t?.kind !== 'app') throw new LibraryInputError('Webhook or app trigger not found.');
     const token = randomBytes(32).toString('hex'); this.deps.secrets.set(`agent-trigger:${id}:hash`, createHash('sha256').update(token).digest('hex')); t.hasToken = true; this.deps.store.saveRecord('agent_triggers', t);
-    return { token, path: `/agent/agent-platform/${id}/invoke` };
+    this.deps.audit('agent_trigger_key', id, { kind: t.kind });
+    return { token, path: t.kind === 'app' ? `/agent/apps/${id}/runs` : `/agent/agent-platform/${id}/invoke` };
+  }
+  private authenticateTrigger(id: string, token: string, kind: 'webhook' | 'app'): AgentTrigger {
+    const refuse = () => new TeamAuthError(`Invalid ${kind} token.`);
+    const stored = this.deps.secrets.get(`agent-trigger:${id}:hash`);
+    if (!stored || !tokensMatch(createHash('sha256').update(token).digest('hex'), stored)) throw refuse();
+    const t = this.deps.store.loadRecord<AgentTrigger>('agent_triggers', id); if (t?.kind !== kind) throw refuse();
+    return t;
+  }
+  /** Checks an app key. Switching app access off blocks reading earlier answers as well as asking. */
+  authenticateApp(id: string, token: string): AgentTrigger {
+    const trigger = this.authenticateTrigger(id, token, 'app');
+    if (!trigger.enabled) throw new RequestError(403, 'This app access is switched off.');
+    return trigger;
+  }
+  /** The caller's question becomes the task of whichever version the key targets. */
+  runForApp(trigger: AgentTrigger, input: string) {
+    const run = this.run(this.triggerTarget(trigger).id, input, 'api', undefined, [], trigger.id);
+    this.deps.store.saveRecord('agent_triggers', { ...trigger, lastRunId: run.id, lastFiredAt: Date.now(), lastError: undefined });
+    return run;
   }
   invokeWebhook(id: string, token: string): { runId: string; status: string } {
-    const stored = this.deps.secrets.get(`agent-trigger:${id}:hash`);
-    if (!stored || !tokensMatch(createHash('sha256').update(token).digest('hex'), stored)) throw new TeamAuthError('Invalid webhook token.');
-    const t = this.deps.store.loadRecord<AgentTrigger>('agent_triggers', id); if (t?.kind !== 'webhook') throw new TeamAuthError('Invalid webhook token.');
+    this.authenticateTrigger(id, token, 'webhook');
     const run = this.fireTrigger(id); return { runId: run.id, status: run.status };
   }
   async tick(now = Date.now()): Promise<void> {

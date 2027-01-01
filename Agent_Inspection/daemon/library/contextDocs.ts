@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import type { ManagedLaunch } from '../managed/types.ts';
 import type { LibraryDeps } from './deps.ts';
+import { forgetScope } from './scopes.ts';
 import {
   LibraryInputError, type ContextDoc, type ContextDocDetail, type LaunchLoadout, type LoadoutContribution, type LoadoutProvider,
 } from './types.ts';
@@ -13,6 +14,8 @@ const MAX_FILENAME_CHARS = 120;
 export const MAX_DOC_BYTES = 200 * 1024;
 /** Above this much total content, docs are listed by path instead of inlined into the system prompt. */
 export const INLINE_LIMIT_BYTES = 60 * 1024;
+/** Codex takes its instructions on the command line, which Windows caps at 32,767 characters in total. */
+export const CODEX_INLINE_LIMIT_BYTES = 12 * 1024;
 const DOC_ID = /^doc_[0-9a-f]{8}$/;
 const DOC_FILENAME = /\.(md|markdown|txt)$/i;
 
@@ -115,6 +118,7 @@ export class ContextDocs implements LoadoutProvider {
   remove(id: string): void {
     const doc = this.meta(id);
     this.deps.store.deleteRecord(TABLE, doc.id);
+    forgetScope(this.deps.store, 'doc', doc.id);
     rmSync(resolve(this.deps.paths.docsDir, `${doc.id}.md`), { force: true });
     this.deps.audit('doc_delete', doc.id, { title: doc.title });
   }
@@ -132,12 +136,12 @@ export class ContextDocs implements LoadoutProvider {
   /** Set by the knowledge service: re-reads a doc linked to a vault note just before a launch inlines it. */
   beforeRead?: (id: string) => void;
 
-  contribute(loadout: LaunchLoadout, _launch: ManagedLaunch): LoadoutContribution {
+  contribute(loadout: LaunchLoadout, launch: ManagedLaunch): LoadoutContribution {
     if (!loadout.docIds?.length) return {};
     for (const id of loadout.docIds) this.beforeRead?.(id);
     const docs = loadout.docIds.map((id) => this.get(id));
     const total = docs.reduce((sum, doc) => sum + Buffer.byteLength(doc.content, 'utf8'), 0);
-    const inline = total <= INLINE_LIMIT_BYTES;
+    const inline = total <= (launch.vendor === 'codex' ? CODEX_INLINE_LIMIT_BYTES : INLINE_LIMIT_BYTES);
     return { appendSystemPrompt: inline ? this.inlinePrompt(docs) : this.pathPrompt(docs) };
   }
 

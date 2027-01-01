@@ -1,7 +1,8 @@
 import { dashboard, split } from '../../foundry/archive.ts';
 import { foundryActivity, foundryBoard, foundryChanges, foundryTicket } from '../../foundry/board.ts';
 import { foundryHome } from '../../foundry/config.ts';
-import { actOnRepo, actOnTicket, addIdea, addTicket, archiveFinished, isRefusal, setPaused, switchOff, switchOn, wakeAgent } from '../../foundry/control.ts';
+import { actOnRepo, actOnTicket, addIdea, addLesson, addTicket, archiveFinished, forgetLesson, isRefusal, lessons, setPaused, switchOff, switchOn, wakeAgent } from '../../foundry/control.ts';
+import { addGitHubRepo, connectGitHub, gitHubState, startGitHubSetup } from '../../foundry/github.ts';
 import { connectPhone, disconnectPhone } from '../../foundry/phone/link.ts';
 import { addRepo } from '../../foundry/repos.ts';
 import { UserError } from '../../userError.ts';
@@ -45,6 +46,34 @@ export function foundryRoutes(audit: (kind: string, subject: string) => void, ho
       const name = await addRepo(home, body);
       audit('foundry_repo', name);
       return { ok: true, name };
+    }),
+    route('GET', '/api/foundry/github', async () => ({ github: await gitHubState(home) })),
+    route('POST', '/api/foundry/github/setup', async () => {
+      const url = await startGitHubSetup(home);
+      audit('foundry_github_setup', home);
+      return { ok: true, url };
+    }),
+    route('POST', '/api/foundry/github/app', async ({ body }) => {
+      await connectGitHub(home, body);
+      audit('foundry_github_connect', home);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/github/repos', async ({ body }) => {
+      const name = await addGitHubRepo(home, body);
+      audit('foundry_repo', name);
+      return { ok: true, name };
+    }),
+    route('GET', '/api/foundry/lessons', () => ({ lessons: lessons(home) })),
+    route('POST', '/api/foundry/lessons', ({ body }) => {
+      addLesson(home, body, Date.now());
+      audit('foundry_lesson', (body as { repo: string }).repo);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/lessons/:id/forget', ({ params }) => {
+      const id = numberIn(params[0]);
+      forgetLesson(home, id);
+      audit('foundry_lesson_forget', String(id));
+      return { ok: true };
     }),
     route('POST', '/api/foundry/tickets', ({ body }) => {
       const id = addTicket(home, body, Date.now());

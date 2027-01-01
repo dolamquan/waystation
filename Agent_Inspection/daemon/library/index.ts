@@ -15,6 +15,7 @@ import type { LibraryDeps } from './deps.ts';
 import { McpCatalog } from './mcpCatalog.ts';
 import { AgentToolBuilder } from '../architecture/toolBuilder.ts';
 import { PluginCatalog } from './pluginCatalog.ts';
+import { LibraryScopes } from './scopes.ts';
 import { SkillLibrary } from './skillLibrary.ts';
 import type { LoadoutProvider } from './types.ts';
 
@@ -24,6 +25,8 @@ export type { LibraryDeps } from './deps.ts';
 export class Library {
   readonly skills: SkillLibrary;
   readonly docs: ContextDocs;
+  /** Which agents each skill and doc is pre-selected for. */
+  readonly scopes: LibraryScopes;
   readonly mcp: McpCatalog;
   readonly plugins: PluginCatalog;
   /** Codex's own plugins (`codex plugin`): managed here, loaded by Codex from its config, not per agent. */
@@ -44,6 +47,7 @@ export class Library {
   constructor(readonly deps: LibraryDeps) {
     this.skills = new SkillLibrary(deps);
     this.docs = new ContextDocs(deps);
+    this.scopes = new LibraryScopes(deps, this.skills, this.docs);
     this.mcp = new McpCatalog(deps);
     this.plugins = new PluginCatalog(deps);
     this.codexPlugins = new CodexPluginCatalog(deps);

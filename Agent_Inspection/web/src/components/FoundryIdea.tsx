@@ -37,7 +37,7 @@ export function IdeaPlan({ card, detail, act }: { readonly card: FoundryCard; re
     <h3>Plan</h3>
     <p className="foundry-body">{plan.spec}</p>
     <ol className="foundry-plan">{plan.tickets.map((ticket, index) => <li key={index}>
-      <strong>{index + 1}. {ticket.title}</strong>{ticket.after !== null && <small> · builds on {ticket.after}</small>}
+      <strong>{index + 1}. {ticket.title}</strong>{ticket.difficulty && <small> · {ticket.difficulty}</small>}{ticket.after !== null && <small> · builds on {ticket.after}</small>}
       <p>{ticket.body}</p>
       <ul>{ticket.acceptance.map((item) => <li key={item}>{item}</li>)}</ul>
     </li>)}</ol>

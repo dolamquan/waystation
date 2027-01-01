@@ -6,7 +6,7 @@ import { loadConfig, remoteOf } from './config.ts';
 import { controlState, type ControlState } from './control.ts';
 import { UNTIL_ENABLED } from './dispatcher.ts';
 import type { MergeRecord, RepoState } from './merge.ts';
-import { approvalHash, overrulable, planHash, type Decision, type Plan, type Question, type Review, type Ticket, type TicketKind, type TicketStatus } from './pipeline.ts';
+import { approvalHash, overrulable, planHash, type Decision, type Difficulty, type Plan, type Question, type Review, type Ticket, type TicketKind, type TicketStatus } from './pipeline.ts';
 import { phoneState, type PhoneState } from './phone/link.ts';
 import { branchFor } from './publisher.ts';
 import { logPath, mirrorFor } from './stages.ts';
@@ -33,6 +33,7 @@ export interface FoundryCard {
   readonly result: string | null;
   /** What happens to the finished work. Null until it has been judged. */
   readonly merge: Pick<MergeRecord, 'sha' | 'status' | 'reasons' | 'by' | 'note' | 'since' | 'mergeSha'> | null;
+  readonly difficulty: Difficulty;
   readonly parent: number | null;
   /** The ticket this one builds on, while that is not finished yet. */
   readonly waitingFor: { readonly id: number; readonly status: TicketStatus } | null;
@@ -65,7 +66,7 @@ export interface FoundryBoard extends ControlState {
   readonly usage: readonly { readonly vendor: string; readonly label: string; readonly usedPercent: number; readonly resetsAt: number | null; readonly at: number }[];
 }
 
-export interface FoundryRun extends Pick<RunRecord, 'id' | 'stage' | 'vendor' | 'status' | 'detail' | 'startedAt' | 'endedAt'> { readonly hasLog: boolean }
+export interface FoundryRun extends Pick<RunRecord, 'id' | 'stage' | 'vendor' | 'model' | 'status' | 'detail' | 'startedAt' | 'endedAt'> { readonly hasLog: boolean }
 
 export interface FoundryTicketDetail {
   readonly id: number;
@@ -101,12 +102,12 @@ function withStore<T>(home: string, read: (store: Store) => T): T {
 interface Facts { readonly runs: readonly RunRecord[]; readonly queuedAt: number | undefined; readonly after: Ticket | undefined; readonly merge: MergeRecord | undefined; readonly archivedAt: number | undefined; readonly running: boolean; readonly now: number }
 
 function card(ticket: Ticket, { runs, queuedAt, after, merge, archivedAt, running, now }: Facts): FoundryCard {
-  const { id, kind, title, repo, status, reason, question, questions, epoch, parent, repairs, createdAt, updatedAt, prUrl, notBefore } = ticket;
+  const { id, kind, title, repo, status, reason, question, questions, epoch, difficulty, parent, repairs, createdAt, updatedAt, prUrl, notBefore } = ticket;
   const approved = ticket.approvedHash !== null;
   // Runs left unfinished by a crash are not work in progress.
   const active = running ? runs.find(run => run.status === 'running') : undefined;
   return {
-    id, kind, title, repo, status, reason, question, questions, epoch, approved, overrule: overrulable(ticket), parent, repairs, createdAt, result: prUrl,
+    id, kind, title, repo, status, reason, question, questions, epoch, approved, overrule: overrulable(ticket), difficulty, parent, repairs, createdAt, result: prUrl,
     merge: merge && status === 'done' && merge.sha === ticket.candidate ? merge : null,
     waitingFor: after && after.status !== 'done' ? { id: after.id, status: after.status } : null,
     queuedAt: queuedAt ?? (approved || kind === 'idea' ? createdAt : null),

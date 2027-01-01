@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { readTail } from './activity.ts';
 import { ConfigError, VENDOR_NAMES, loadConfig, remoteOf, repoConfig, type VendorName } from './config.ts';
 import { InvalidTransition, type TicketEvent, type TicketStatus } from './pipeline.ts';
+import { MAX_LESSON, type Lesson } from './lessons.ts';
 import { NotFound, Store, dispatcherRunning } from './store.ts';
 import { TicketFileError, parseTicket } from './ticketFile.ts';
 import { ClaudeVendor } from './vendors/claude.ts';
@@ -164,6 +165,21 @@ export function actOnTicket(home: string, id: number, raw: unknown, now: number)
 
 /** Clears the dashboard of everything that is finished. */
 export const archiveFinished = (home: string, now: number): number => withStore(home, store => store.archiveFinished(now));
+
+const lessonSchema = z.strictObject({ repo: z.string().min(1), text: z.string().trim().min(3, 'Write what agents should remember.').max(MAX_LESSON, `Keep it under ${MAX_LESSON} characters.`) });
+
+/** What agents have learned, newest first. Empty before the first ticket. */
+export const lessons = (home: string): Lesson[] => (existsSync(join(home, 'foundry.db')) ? withStore(home, store => store.lessons()).reverse() : []);
+
+export function addLesson(home: string, raw: unknown, now: number): void {
+  const parsed = lessonSchema.safeParse(raw);
+  if (!parsed.success) throw new ControlError(parsed.error.issues[0]?.message ?? 'Write what agents should remember.');
+  const { repo, text } = parsed.data;
+  repoConfig(loadConfig(home), repo);
+  if (!withStore(home, store => store.addLesson(repo, text, now))) throw new ControlError('Agents already know this one.');
+}
+
+export const forgetLesson = (home: string, id: number): void => withStore(home, store => store.forget(id));
 
 const repoActionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('carry_on'), repo: z.string().min(1), ticketId: z.number().int() }),

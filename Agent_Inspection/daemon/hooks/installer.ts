@@ -12,6 +12,7 @@ export const TOWER_HOOK_EVENTS: ReadonlyArray<{ event: string; matcher: boolean 
   { event: 'PreToolUse', matcher: true },
   { event: 'PostToolUse', matcher: true },
   { event: 'UserPromptSubmit', matcher: false },
+  { event: 'Notification', matcher: false },
   { event: 'Stop', matcher: false },
   { event: 'SessionStart', matcher: false },
   { event: 'SessionEnd', matcher: false },

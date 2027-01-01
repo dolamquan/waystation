@@ -78,3 +78,10 @@
 .foundry-plan ul { margin: 6px 0 0; padding-left: 18px; }
 @media (max-width: 760px) { .foundry-timeline li { grid-template-columns: 1fr; } }
 .foundry-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.foundry-place { margin: 0 0 14px; }
+.foundry-lessons { margin: 12px 0 20px; padding: 0; list-style: none; }
+.foundry-lessons li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.foundry-lessons li > .btn { grid-column: 2; grid-row: 1 / 3; }
+.foundry-lessons small { color: var(--muted); }
+.foundry-actions .btn[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--text-2); }
+.foundry-actions a.btn { text-decoration: none; }

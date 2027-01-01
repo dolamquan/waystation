@@ -19,6 +19,8 @@ import type { ConsoleLimitView } from '../../daemon/pty/consoleLimit.ts';
 import type { ActivityEntry } from '../../daemon/foundry/activity.ts';
 import type { FoundryBoard, FoundryCard, FoundryChanges, FoundryRun, FoundryTicketDetail } from '../../daemon/foundry/board.ts';
 import type { FoundryAction, FoundryRepoAction } from '../../daemon/foundry/control.ts';
+import type { GitHubState, NewGitHubRepo } from '../../daemon/foundry/github.ts';
+import type { Lesson } from '../../daemon/foundry/lessons.ts';
 import type { NewRepo } from '../../daemon/foundry/repos.ts';
 import type { OvernightRound, OvernightView } from '../../daemon/overnight/overnightLoop.ts';
 
@@ -302,7 +304,14 @@ export const api = {
   foundryActivity: (runId: number) => request<{ activity: ActivityEntry[] }>('GET', `/api/foundry/runs/${runId}/activity`),
   addFoundryIdea: (idea: { readonly repo: string; readonly text: string }) => request<{ ok: true; id: number }>('POST', '/api/foundry/ideas', idea),
   addFoundryRepo: (repo: NewRepo) => request<{ ok: true; name: string }>('POST', '/api/foundry/repos', repo),
-  addFoundryTicket: (ticket: { readonly repo: string; readonly title: string; readonly body: string; readonly acceptance: readonly string[] }) =>
+  foundryGitHub: () => request<{ github: GitHubState }>('GET', '/api/foundry/github'),
+  setUpFoundryGitHub: () => request<{ ok: true; url: string }>('POST', '/api/foundry/github/setup'),
+  connectFoundryGitHub: (app: { readonly appId: string; readonly key: string }) => request<{ ok: true }>('POST', '/api/foundry/github/app', app),
+  addFoundryGitHubRepo: (repo: NewGitHubRepo) => request<{ ok: true; name: string }>('POST', '/api/foundry/github/repos', repo),
+  foundryLessons: () => request<{ lessons: readonly Lesson[] }>('GET', '/api/foundry/lessons'),
+  addFoundryLesson: (lesson: { readonly repo: string; readonly text: string }) => request<{ ok: true }>('POST', '/api/foundry/lessons', lesson),
+  forgetFoundryLesson: (id: number) => request<{ ok: true }>('POST', `/api/foundry/lessons/${id}/forget`),
+  addFoundryTicket: (ticket: { readonly repo: string; readonly title: string; readonly body: string; readonly acceptance: readonly string[]; readonly difficulty: FoundryCard['difficulty'] }) =>
     request<{ ok: true; id: number }>('POST', '/api/foundry/tickets', ticket),
   foundryAction: (id: number, action: FoundryAction) => request<{ ok: true }>('POST', `/api/foundry/tickets/${id}/action`, action),
   foundryRepoAction: (action: FoundryRepoAction) => request<{ ok: true }>('POST', '/api/foundry/repos/action', action),
