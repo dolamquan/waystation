@@ -1,7 +1,22 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { appIconPath } from './icon.mjs';
 
+/** The installed app's identity. Must equal appId in electron-builder.yml. */
 export const DESKTOP_APP_ID = 'Waystation.Desktop';
+/** A source checkout's identity, kept apart so `npm run desktop` never takes over the installed app's shortcut. */
+export const SOURCE_APP_ID = 'Waystation.Desktop.Source';
+
+/**
+ * Who Windows thinks this process is. The taskbar, Alt+Tab, pins and notifications resolve the
+ * AppUserModelID to the Start menu shortcut that carries it and show that shortcut's icon, so the
+ * shortcut must name a Waystation icon (electron.exe's own icon is Electron's logo).
+ * @param {{ packaged: boolean, execPath: string, projectRoot: string }} options
+ */
+export function desktopIdentity({ packaged, execPath, projectRoot }) {
+  if (packaged) return { appUserModelId: DESKTOP_APP_ID, shortcutName: 'Waystation.lnk', iconPath: execPath };
+  return { appUserModelId: SOURCE_APP_ID, shortcutName: 'Waystation (source).lnk', iconPath: appIconPath(projectRoot) };
+}
 
 /** Source releases need the same Windows notification identity as an installed desktop app. */
 export function registerNotificationShortcut({ app, shell, projectRoot, appData = process.env.APPDATA }) {
@@ -9,14 +24,17 @@ export function registerNotificationShortcut({ app, shell, projectRoot, appData 
   if (!appData) throw new Error('Windows AppData is unavailable for notification registration.');
   const folder = join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
   mkdirSync(folder, { recursive: true });
-  const shortcut = join(folder, 'Waystation.lnk');
+  const identity = desktopIdentity({ packaged: app.isPackaged, execPath: process.execPath, projectRoot });
+  const shortcut = join(folder, identity.shortcutName);
   const options = {
     target: process.execPath,
     cwd: projectRoot,
     // The source folder is the Electron entry. Escape Windows command-line quotes and trailing slashes.
-    args: app.isPackaged ? '' : `"${projectRoot.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`,
+    args: app.isPackaged ? '' : `"${projectRoot.replace(/(\*)"/g, '$1$1\\"').replace(/(\+)$/, '$1$1')}"`,
     description: 'Waystation coding agent workspace',
-    appUserModelId: DESKTOP_APP_ID,
+    icon: identity.iconPath,
+    iconIndex: 0,
+    appUserModelId: identity.appUserModelId,
   };
   if (!shell.writeShortcutLink(shortcut, 'create', options)) throw new Error('Could not register Waystation with Windows notifications.');
 }

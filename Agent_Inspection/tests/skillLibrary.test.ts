@@ -166,3 +166,18 @@ describe('pruneLoadouts', () => {
     expect(() => pruneLoadouts(join(dir, 'missing'))).not.toThrow();
   });
 });
+
+describe('skill frontmatter block scalars', () => {
+  it('folds a multi-line description onto one line', () => {
+    const text = '---\nname: arena\ndescription: >-\n  Compete over\n  one task.\n\n  Use when stuck.\nlicense: MIT\n---\nBody';
+    expect(parseSkillFrontmatter(text)).toEqual({ name: 'arena', description: 'Compete over one task. Use when stuck.' });
+  });
+
+  it('leaves a description that merely starts with a marker alone', () => {
+    expect(parseSkillFrontmatter('---\nname: a\ndescription: > 5 files changed\n---\n').description).toBe('> 5 files changed');
+  });
+
+  it('does not read the next key as the value of an empty one', () => {
+    expect(parseSkillFrontmatter('---\nname:\ndescription: x\n---\n')).toEqual({ name: '', description: 'x' });
+  });
+});

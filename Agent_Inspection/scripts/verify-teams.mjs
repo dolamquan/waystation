@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import { openView, mockAppShell, mockEmptyBoard } from './verify-fixtures.mjs';
 
 /** The Vite dev server for this repo; override when 5173 is taken, e.g. TEAMS_VERIFY_URL=http://127.0.0.1:5174 */
 const base = process.env.TEAMS_VERIFY_URL ?? 'http://127.0.0.1:5173';
@@ -72,7 +73,10 @@ try {
     if (path.includes('/library/notifications')) json = { updates: [], notifications: [], unread: 0 };
     await route.fulfill({ json });
   });
+  await mockAppShell(page);
+  await mockEmptyBoard(page);
   await page.goto(`${base}/#token=0123456789abcdef0123456789abcdef&autostart=1`);
+  await openView(page, 'Console board');
   await page.getByRole('button', { name: /^Teams/ }).click();
   await page.getByRole('heading', { name: /Authentication update/ }).waitFor();
   const baseline = process.argv.includes('--baseline');

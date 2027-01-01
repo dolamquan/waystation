@@ -34,7 +34,7 @@
 
 .team-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .team-column { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; background: var(--bg-2); min-height: 70px; }
-.team-column-head { display: flex; justify-content: space-between; font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.team-column-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--muted); }
 .column-blocked { background: var(--panel-3); }
 .column-done { background: var(--bg-2); }
 .team-task { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 12px; }
@@ -47,13 +47,14 @@
 .team-log { max-height: 460px; overflow-y: auto; }
 
 .diff-view { max-height: 50vh; margin-top: 10px; }
+.code-view.diff-view { padding: 12px; }
 
 .team-members { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0; }
 .team-members legend { font-size: 11px; color: var(--text-2); font-weight: 500; padding: 0 4px; }
 .team-member-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 92px minmax(0, 1fr) 28px; gap: 6px; align-items: center; }
-.team-member-row .text-input { padding: 7px 9px; }
+.team-member-row .text-input { min-height: 38px; padding: 7px 9px; }
 .lead-toggle { border: 1px solid var(--line-strong); border-radius: 5px; background: var(--panel); padding: 7px 4px; font-size: 10px; color: var(--muted); cursor: pointer; }
-.lead-on { background: var(--accent); border-color: var(--accent); color: var(--on-deep); font-weight: 600; }
+.lead-on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .team-budget { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .team-hint { margin: -8px 0 0; }
 

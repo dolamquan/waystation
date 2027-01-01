@@ -1,0 +1,19 @@
+/* All projects canvas: a hub per project, spokes to its tiles. */
+.project-graph-edges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 0; }
+.project-graph-edges line { stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 6 5; opacity: 0.55; }
+.project-graph-hub {
+  position: absolute; z-index: 9000; transform: translate(-50%, -50%);
+  display: inline-flex; align-items: center; gap: 0.5em; padding: 0.35em 0.8em;
+  border: 1px solid var(--hub-tone); border-radius: 999px; cursor: pointer; white-space: nowrap;
+  background: color-mix(in srgb, var(--deep) 92%, var(--hub-tone)); color: var(--console-text);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--hub-tone) 14%, transparent), 0 6px 18px color-mix(in srgb, var(--shadow-ink) 45%, transparent);
+  font-weight: 600; line-height: 1.2;
+}
+.project-graph-hub:hover:not(:disabled) { background: color-mix(in srgb, var(--deep) 78%, var(--hub-tone)); }
+.project-graph-hub:focus-visible { outline: 2px solid var(--console-accent); outline-offset: 2px; }
+.project-graph-hub:disabled { cursor: default; }
+.project-graph-dot { width: 0.55em; height: 0.55em; border-radius: 50%; background: var(--hub-tone); }
+.project-graph-count {
+  min-width: 1.4em; padding: 0 0.4em; border-radius: 999px; text-align: center; font-size: 0.75em;
+  background: color-mix(in srgb, var(--hub-tone) 25%, transparent);
+}

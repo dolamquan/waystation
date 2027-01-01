@@ -4,6 +4,7 @@ import { CopilotAccountPanel } from './CopilotAccountPanel.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { api, type AgentTemplate } from '../api.ts';
 import type { LaunchLoadout } from '../library/loadoutApi.ts';
+import { useScopedDefaults } from '../library/useScopedDefaults.ts';
 import type { Vendor } from '../models.ts';
 import { LoadoutPicker, defaultLoadout, isLoadoutEmpty } from './LoadoutPicker.tsx';
 import { Modal } from './Modal.tsx';
@@ -42,6 +43,7 @@ export function NewAgentDialog({ defaultCwd, onClose, onLaunched, notify }: NewA
   const [loadout, setLoadout] = useState<LaunchLoadout>({});
   /** Set once a template has filled the loadout, so late-arriving defaults don't overwrite it. */
   const loadoutChosen = useRef(false);
+  const scoped = useScopedDefaults(cwd, setLoadout);
 
   useEffect(() => {
     let ignore = false;
@@ -52,7 +54,7 @@ export function NewAgentDialog({ defaultCwd, onClose, onLaunched, notify }: NewA
   useEffect(() => {
     let ignore = false;
     void defaultLoadout().then((defaults) => {
-      if (!ignore && !loadoutChosen.current) setLoadout((current) => (isLoadoutEmpty(current) ? defaults : current));
+      if (!ignore && !loadoutChosen.current) setLoadout((current) => ({ ...defaults, ...current }));
     });
     return () => { ignore = true; };
   }, []);
@@ -73,7 +75,7 @@ export function NewAgentDialog({ defaultCwd, onClose, onLaunched, notify }: NewA
     setName(template.agentName ?? '');
     setInstructions(template.instructions ?? '');
     setIntercept(template.intercept);
-    setLoadout(template.loadout ?? {});
+    setLoadout(scoped.addTo(template.loadout ?? {}));
     loadoutChosen.current = true;
     if (template.prompt && !prompt.trim()) setPrompt(template.prompt);
   };
@@ -105,6 +107,7 @@ export function NewAgentDialog({ defaultCwd, onClose, onLaunched, notify }: NewA
     e.preventDefault();
     setBusy(true);
     try {
+      const withScoped = await scoped.settle();
       const { agent } = await api.launch({
         vendor,
         cwd: cwd.trim(),
@@ -113,7 +116,7 @@ export function NewAgentDialog({ defaultCwd, onClose, onLaunched, notify }: NewA
         model: model.trim() || undefined,
         appendSystemPrompt: instructions.trim() || undefined,
         intercept: !!managedProvider(vendor)?.intercept && intercept,
-        loadout: launchLoadout(loadout, vendor),
+        loadout: launchLoadout(withScoped(loadout), vendor),
       });
       notify(`Launched ${agent.name}`);
       onLaunched(agent.id);

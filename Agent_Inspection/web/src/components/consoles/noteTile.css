@@ -1,3 +1,6 @@
-.canvas-note { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
-.canvas-note-toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
-.canvas-note-editor { width: 100%; min-height: 300px; resize: vertical; font-family: monospace; }
+.canvas-note { flex: 1; min-height: 0; overflow: auto; padding: 16px; line-height: 1.55; }
+.canvas-note-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.canvas-note-editor { padding: 12px; border: 1px solid var(--console-line); border-radius: 8px; }
+.canvas-note-editor .rich-content { min-height: 276px; }
+/* The formatting bar stays in reach while a long note scrolls. */
+.canvas-note-toolbar:has(.rich-toolbar) { position: sticky; top: -16px; z-index: 1; padding: 8px 0; background: var(--console-bg); }

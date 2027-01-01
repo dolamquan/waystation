@@ -6,6 +6,8 @@ Choose **Canvas** on the console board to plan before opening an agent. Notes an
 
 Use the left toolbar for sticky notes, free text, labeled shapes, pen drawings and arrows. Click empty space to place a note, text or shape; drag to draw with the pen or arrow. Choose sand, mint, rose or blue for authored objects.
 
+Click the text of a note, text or shape to edit it with the formatting bar: headings, bold, italic, underline, strikethrough, links, bulleted and numbered lists, checklists, indents and quotes. The usual shortcuts work (Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Shift+7/8/9), and Tab and Shift+Tab indent and outdent. Alt+F10 moves to the formatting bar. Press Esc or click elsewhere to finish. Note tiles use the same editor. Text is stored as Markdown, so agents can read and write the same formatting; there is no alignment, text color or font choice.
+
 Upload a raster image, drop a file onto the canvas or paste an image from the clipboard. PNG, JPEG, WebP and GIF files must be under 2 MB. Edit an image's description below it. Pasted plain text becomes a note. Image creation currently means upload, paste or drag and drop; there is no native image generation.
 
 Select an object's frame or handle and drag to move it. Shift-click adds or removes objects from the selection; dragging a selected object moves the selected group. Drag the bottom-right grip to resize notes, text, shapes and images. Drawings and arrows can be selected and moved. Click empty space with Select active to clear the selection.
@@ -24,7 +26,7 @@ Agents can read and draw on the same sketch through the [Waystation MCP](waystat
 
 ## Browse websites inside a tile
 
-Choose **New tile → Browser**, enter a website address or a local development server, then choose **Open page**. Public addresses default to HTTPS; `localhost:3000` defaults to HTTP. The tile runs a real Chromium page streamed from the local daemon, so sites with `X-Frame-Options` or `frame-ancestors` restrictions can load without embedding their documents in Waystation. The app's content security policy stays unchanged.
+On the canvas, choose **New tile → Browser**, enter a website address or a local development server, then choose **Open page**. Public addresses default to HTTPS; `localhost:3000` defaults to HTTP. The tile runs a real Chromium page streamed from the local daemon, so sites with `X-Frame-Options` or `frame-ancestors` restrictions can load without embedding their documents in Waystation. The app's content security policy stays unchanged.
 
 The toolbar provides back, forward, reload, an address field and a Go button. Click the page to type, follow links or scroll. Paste forwards plain text. **Ctrl+L** focuses the tile address; **Escape** leaves the page. Canvas shortcuts and pasted planning notes stay inactive while typing in the browser. Website prompts, alerts and confirmations appear inside the tile. Links requesting a new window open in the same tile.
 

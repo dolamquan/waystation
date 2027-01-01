@@ -1,0 +1,113 @@
+/* Research notes and replies: one look for reading and editing. Loaded after research.css. */
+
+/* ---------- Spacing between blocks (blank lines are not kept as empty paragraphs here) ---------- */
+.research-text { display: block; }
+.research-text > * + *, :is(.research-text, .research-note, .vault-preview) .rich-content > * + * { margin-top: .8em; }
+:is(.research-text, .research-note, .vault-preview) .rich-content > * + :is(h1, h2, h3, h4, h5, h6) { margin-top: 1.5em; }
+:is(.research-text, .research-note, .vault-preview) .rich-content > :is(h1, h2, h3, h4, h5, h6) + * { margin-top: .5em; }
+:is(.research-text, .research-note, .vault-preview) .rich-content :is(li + li, li > * + *, blockquote > * + *, .rich-callout > * + *) { margin-top: .3em; }
+:is(.research-text, .research-note, .vault-preview) .rich-content li:not(.rich-callout) > label + div { margin-top: 0; }
+.research-text > * + .rich-content:has(> :is(h1, h2, h3):first-child) { margin-top: 1.5em; }
+
+/* ---------- The page ---------- */
+.research-doc-body.research-note { padding: 28px 32px 96px; font-size: 16px; line-height: 1.7; scroll-padding-top: 16px; }
+.research-page-sheet { max-width: 70ch; margin-inline: auto; }
+.research-note .research-note-title, .research-page-sheet > .tile-name-input { display: block; width: 100%; height: auto; margin: 0; padding: 2px 6px; margin-inline: -6px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 1.85em; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; text-align: left; text-wrap: balance; overflow-wrap: anywhere; white-space: normal; cursor: text; }
+.research-note .research-note-title:hover { background: var(--panel-2); }
+.research-page-sheet > .tile-name-input { background: var(--panel-2); outline: 1px solid var(--line-strong); }
+.research-note-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.research-properties { display: grid; gap: 4px; margin: 14px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.5; }
+.research-properties > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; }
+.research-properties dt { color: var(--muted); overflow-wrap: anywhere; }
+.research-properties dd { margin: 0; overflow-wrap: anywhere; }
+.research-note-text { margin-top: 26px; }
+.research-note-text .rich-editor { min-height: 45vh; }
+/* The caret shows where typing goes; a frame around a whole page does not help. */
+.research-note-text .rich-editor :focus-visible:not(input, textarea, button) { outline: none; }
+.research-note-blank { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: text; }
+
+/* ---------- Text ---------- */
+.research-note .rich-content h1 { font-size: 1.5em; letter-spacing: -.015em; }
+.research-note .rich-content h2 { font-size: 1.27em; letter-spacing: -.01em; }
+.research-note .rich-content h3 { font-size: 1.08em; }
+.research-note .rich-content :is(h4, h5, h6) { color: var(--text-2); }
+.research-message .rich-content :is(h1, h2) { font-size: 1.15em; }
+.research-message .rich-content h3 { font-size: 1.05em; }
+:is(.research-text, .research-note, .vault-preview) .rich-content li::marker { color: var(--muted); }
+:is(.research-text, .research-note, .vault-preview) .rich-content blockquote:not(.rich-callout) { padding: 2px 0 2px 1em; border-left: 2px solid var(--line-strong); color: var(--text-2); }
+:is(.research-text, .research-note, .vault-preview) .rich-content hr { margin-block: 1.6em; border-color: var(--line-strong); opacity: 1; }
+:is(.research-text, .research-note, .vault-preview) .rich-content a { color: var(--green-text); }
+.research-note .rich-content ul[data-type='taskList'] > li > label { height: 1.7em; font-size: 1em; }
+.research-note .rich-content ul[data-type='taskList'] input { width: 15px; height: 15px; accent-color: var(--green); }
+.rich-callout { --callout: var(--green-text); --callout-soft: var(--green-soft); padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--callout) 30%, transparent); border-radius: 8px; background: var(--callout-soft); }
+.rich-content blockquote.rich-callout { border-left: 1px solid color-mix(in srgb, var(--callout) 30%, transparent); }
+.rich-callout-title, .rich-callout > p:first-child { color: var(--callout); font-size: .94em; font-weight: 600; }
+.rich-callout-title { display: block; }
+.rich-callout:is([data-callout='warning'], [data-callout='caution'], [data-callout='attention'], [data-callout='question'], [data-callout='help'], [data-callout='faq']) { --callout: var(--amber-text); --callout-soft: var(--amber-soft); }
+.rich-callout:is([data-callout='danger'], [data-callout='error'], [data-callout='bug'], [data-callout='failure']) { --callout: var(--red-text); --callout-soft: var(--red-soft); }
+.rich-callout:is([data-callout='quote'], [data-callout='info'], [data-callout='abstract'], [data-callout='cite']) { --callout: var(--text-2); --callout-soft: var(--panel-2); }
+.research-wiki { display: inline; padding: 0; border: 0; background: none; color: var(--green-text); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--green-line); text-underline-offset: .2em; cursor: pointer; }
+.research-wiki:hover { text-decoration-color: currentColor; }
+.research-wiki svg { margin-right: 3px; vertical-align: -1px; }
+.rich-editor :is(.research-cite, .research-wiki) { cursor: text; }
+
+/* ---------- Tables, equations and visuals inside the editor ---------- */
+.research-table { border-radius: 8px; }
+.research-table table { font-variant-numeric: tabular-nums; }
+.research-embed { position: relative; white-space: normal; border-radius: 8px; }
+.research-embed-bar { display: flex; align-items: center; gap: 6px; padding-bottom: 4px; color: var(--muted); font-size: 12px; }
+.research-embed-bar > span { flex: 1; cursor: grab; }
+.research-embed-bar .icon-btn { width: 28px; height: 28px; border-color: transparent; }
+.research-embed-bar .btn-small { min-height: 28px; padding-block: 2px; }
+.research-embed[data-selected] { outline: 2px solid var(--green-line); outline-offset: 4px; }
+.research-embed > textarea { margin-top: 8px; font-family: var(--mono); font-size: 13px; }
+.research-inline-math[data-selected] { outline: 2px solid var(--green-line); border-radius: 3px; }
+.research-grid { display: grid; gap: 8px; }
+.research-grid :is(th, td) { padding: 0; }
+.research-grid input { width: 100%; min-width: 7em; height: 34px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; }
+.research-grid input:focus-visible { outline: 2px solid var(--green-text); outline-offset: -2px; }
+.research-grid .research-grid-tool { width: 30px; min-width: 30px; vertical-align: middle; }
+.research-grid .icon-btn { width: 26px; height: 26px; border-color: transparent; }
+.research-grid-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---------- Toolbar ---------- */
+.rich-toolbar.research-toolbar { width: 100%; padding: 4px 10px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--bg-2); color: var(--text-2); }
+.research-toolbar :is(button, select):hover:not(:disabled) { background: var(--panel-3); color: var(--text); }
+.research-toolbar select option { background: var(--panel); color: var(--text); }
+.research-toolbar .rich-divider { background: var(--line-strong); }
+.research-toolbar .rich-link { border-color: var(--line); }
+.research-toolbar .rich-link input { background: var(--panel); color: var(--text); }
+.research-insert { display: flex; }
+.rich-tools .research-insert button { width: auto; padding: 0 8px; }
+
+/* ---------- Pane menu ---------- */
+.research-menu { position: relative; }
+.research-menu-items { position: absolute; z-index: 12; top: calc(100% + 4px); right: 0; display: grid; width: max-content; min-width: 190px; max-width: min(320px, 80vw); max-height: 60vh; overflow-y: auto; padding: 4px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); box-shadow: 0 10px 32px color-mix(in srgb, var(--shadow-ink) 45%, transparent); }
+.research-menu-items > :is(button, a, span, label) { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 10px; border: 0; border-radius: 5px; background: none; color: var(--text); font: 13px/1.4 inherit; font-size: 13px; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
+.research-menu-items > :is(button, a) { cursor: pointer; }
+.research-menu-items > :is(button, a):hover { background: var(--panel-3); }
+.research-menu-items > :is(span, label) { color: var(--muted); font-size: 12.5px; }
+.research-menu-items > label { justify-content: space-between; }
+.research-menu-items svg { flex: none; }
+.research-menu-items [data-level='2'] { padding-left: 22px; }
+.research-menu-items [data-level='3'] { padding-left: 36px; color: var(--muted); }
+/* The head and its menu lie over the text, not under it. */
+.research-doc-head { position: relative; z-index: 6; }
+
+/* ---------- Search in the library ---------- */
+.research-search { position: sticky; top: -6px; z-index: 2; display: flex; align-items: center; margin: 0 -8px; padding: 8px; background: var(--panel-solid); }
+.research-search svg { position: absolute; left: 17px; color: var(--muted); pointer-events: none; }
+.research-search input { width: 100%; height: 32px; padding: 0 8px 0 28px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 13px; }
+.research-hit small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; line-height: 1.45; }
+.research-shelf > .research-hint { padding: 8px; }
+.research-add-vault { display: grid; gap: 8px; }
+.research-add-vault small { overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .research-doc-body.research-note { padding: 18px 16px 72px; }
+  .research-note .research-note-title { font-size: 1.55em; }
+  .research-search input { height: 42px; font-size: 16px; }
+  .rich-toolbar.research-toolbar .rich-tools { flex-wrap: nowrap; overflow-x: auto; }
+  .research-toolbar .rich-tools > * { flex: none; }
+  .research-menu-items > :is(button, a) { min-height: 44px; }
+}

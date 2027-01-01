@@ -18,6 +18,8 @@ export class AgentRegistry extends EventEmitter<RegistryEvents> {
   private bySource = new Map<string, ReadonlyMap<string, Agent>>();
   private overrides = new Map<string, Partial<Agent>>();
   private events = new Map<string, readonly AgentEvent[]>();
+  /** The merged, sorted list; rebuilt only after a change, since `get()` and every listener read it. */
+  private cached: Agent[] | undefined;
 
   replaceSource(source: string, agents: readonly Agent[]): void {
     const next = new Map(agents.map((agent) => [agent.id, agent] as const));
@@ -28,6 +30,8 @@ export class AgentRegistry extends EventEmitter<RegistryEvents> {
   }
 
   upsert(source: string, agent: Agent): void {
+    const previous = this.bySource.get(source)?.get(agent.id);
+    if (previous && sameAgent(previous, agent)) return;
     const next = new Map(this.bySource.get(source) ?? []);
     next.set(agent.id, agent);
     this.bySource.set(source, next);
@@ -55,6 +59,11 @@ export class AgentRegistry extends EventEmitter<RegistryEvents> {
   }
 
   list(): Agent[] {
+    this.cached ??= this.build();
+    return [...this.cached];
+  }
+
+  private build(): Agent[] {
     const merged = new Map<string, Agent>();
     for (const agents of this.bySource.values()) {
       for (const agent of agents.values()) {
@@ -68,11 +77,13 @@ export class AgentRegistry extends EventEmitter<RegistryEvents> {
   }
 
   get(agentId: string): Agent | undefined {
-    return this.list().find((agent) => agent.id === agentId);
+    this.cached ??= this.build();
+    return this.cached.find((agent) => agent.id === agentId);
   }
 
   findBySessionId(sessionId: string): Agent | undefined {
-    return this.list().find((agent) => agent.sessionId === sessionId);
+    this.cached ??= this.build();
+    return this.cached.find((agent) => agent.sessionId === sessionId);
   }
 
   pushEvent(event: AgentEvent): void {
@@ -90,6 +101,7 @@ export class AgentRegistry extends EventEmitter<RegistryEvents> {
   }
 
   private emitAgents(): void {
+    this.cached = undefined;
     this.emit('agents', this.list());
   }
 }
@@ -98,7 +110,11 @@ function sameAgents(a: ReadonlyMap<string, Agent>, b: ReadonlyMap<string, Agent>
   if (a.size !== b.size) return false;
   for (const [id, agent] of a) {
     const other = b.get(id);
-    if (!other || JSON.stringify(other) !== JSON.stringify(agent)) return false;
+    if (!other || !sameAgent(other, agent)) return false;
   }
   return true;
+}
+
+function sameAgent(a: Agent, b: Agent): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import { openView, mockAppShell, mockEmptyBoard } from './verify-fixtures.mjs';
 
 // Full App fixture: prove a provider unknown at build time appears on every managed surface.
 const captures = resolve(import.meta.dirname, '../.impeccable/review'); mkdirSync(captures, { recursive: true });
@@ -42,6 +43,8 @@ try {
     else if (path.includes('notifications')) json = { unread: 0, notifications: [] };
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(json) });
   });
+  await mockAppShell(page);
+  await mockEmptyBoard(page);
   await page.goto('http://127.0.0.1:5173/#token=abcdef1234567890&autostart=1', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'New agent', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Launch a new agent' });
@@ -66,12 +69,13 @@ try {
   await drawer.getByRole('switch', { name: 'Review tool calls' }).waitFor();
   await drawer.getByRole('button', { name: 'Restart & continue', exact: true }).waitFor();
   await drawer.getByRole('button', { name: 'Close details', exact: true }).click();
+  await openView(page, 'Console board');
   await page.getByRole('button', { name: /Teams/ }).first().click();
   await page.getByRole('button', { name: 'New team', exact: true }).first().click();
   const team = page.getByRole('dialog', { name: 'Create an agent team' });
   await team.getByLabel('Member 1 agent').selectOption('gemini'); await team.getByLabel('Member 2 agent').selectOption('gemini');
   await team.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByRole('button', { name: 'Usage & schedules', exact: true }).click();
+  await openView(page, 'Usage & schedules');
   await page.getByRole('article', { name: 'Gemini CLI', exact: true }).waitFor();
   await page.getByRole('tab', { name: 'Schedules', exact: false }).click();
   await page.getByRole('button', { name: 'New schedule', exact: true }).first().click();

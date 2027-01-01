@@ -190,7 +190,7 @@ input[type='checkbox'] { accent-color: var(--accent); flex: none; }
 .actions .btn { font-size: 11px; padding: 7px 11px; }
 .panel { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); overflow: hidden; margin-bottom: 16px; }
 .panel > p { margin: 0; }
-.timeline-title { font: 10px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .12em; margin: 30px 0 16px; }
+.timeline-title { font: 12px var(--font); color: var(--muted); margin: 30px 0 16px; }
 .timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .tl { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; padding: 11px 2px; border-bottom: 1px solid var(--line); font-size: 11px; }
 .tl-icon { color: var(--muted); text-align: center; }
@@ -227,9 +227,7 @@ input[type='checkbox'] { accent-color: var(--accent); flex: none; }
 .segmented button { border: 1px solid transparent; border-radius: 4px; background: transparent; padding: 9px 6px; color: var(--muted); cursor: pointer; font-size: 11px; }
 .segmented .seg-on { border-color: var(--line-strong); color: var(--green-text); background: var(--panel); box-shadow: 0 1px 3px color-mix(in srgb, var(--green-line) 6%, transparent); }
 .toasts { position: fixed; right: 24px; bottom: 24px; z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(400px, calc(100vw - 40px)); pointer-events: none; }
-.toast { padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 30px color-mix(in srgb, var(--shadow-ink) 10%, transparent); font-size: 12px; }
-.toast-ok { border-left: 3px solid var(--ok); }
-.toast-error { border-left: 3px solid var(--danger); }
+.toast { overflow-wrap: anywhere; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 30px color-mix(in srgb, var(--shadow-ink) 10%, transparent); font-size: 12px; }
 .empty { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; text-align: center; min-height: 280px; justify-content: center; padding: 45px 24px; border: 1px dashed var(--line-strong); border-radius: 10px; background: var(--bg-2); }
 .empty-icon { display: grid; place-items: center; width: 64px; height: 64px; background: var(--panel-3); color: var(--green-text); border: 1px solid var(--line-strong); border-radius: 15px; margin-bottom: 18px; }
 .empty h3 { margin: 0; font-size: 16px; font-weight: 550; letter-spacing: -.3px; }

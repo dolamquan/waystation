@@ -22,7 +22,7 @@ export function ActivityItem({ event, now }: { readonly event: AgentEvent; reado
   const tool = event.kind === 'tool_call' || event.kind === 'tool_result';
   const update = event.kind === 'status' || event.kind === 'system' || event.kind === 'stop';
   const canExpand = !tool && !update && event.summary.length > 200;
-  const icon = event.kind === 'prompt' ? 'message' : event.kind === 'assistant' ? 'sparkle' : tool ? 'terminal' : event.kind === 'error' ? 'alert' : 'activity';
+  const icon = event.kind === 'prompt' ? 'message' : event.kind === 'assistant' ? 'agent' : tool ? 'terminal' : event.kind === 'error' ? 'alert' : 'activity';
   return (
     <li className={`activity-entry entry-${event.kind} ${update ? 'entry-update' : ''}`}>
       <span className="entry-icon"><Icon name={icon} size={15} /></span>

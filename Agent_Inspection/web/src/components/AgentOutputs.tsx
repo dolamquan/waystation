@@ -10,6 +10,8 @@ import '../outputs.css';
 interface AgentOutputsProps {
   readonly agent: Agent;
   readonly now: number;
+  /** Opens the full Review workspace (per-turn diffs, comments, approve, revert). */
+  readonly onOpenReview?: (agentId: string) => void;
 }
 
 /** New events arrive in bursts while an agent works; refetch once things settle. */
@@ -177,7 +179,7 @@ function useOutputs(agent: Agent) {
   return { data, loading, error, refreshKey, refresh: () => setRefreshKey((key) => key + 1) };
 }
 
-export function AgentOutputs({ agent, now }: AgentOutputsProps) {
+export function AgentOutputs({ agent, now, onOpenReview }: AgentOutputsProps) {
   const uid = useId();
   const { data, loading, error, refreshKey, refresh } = useOutputs(agent);
   const [openFile, setOpenFile] = useState<string>();
@@ -196,6 +198,9 @@ export function AgentOutputs({ agent, now }: AgentOutputsProps) {
   const stopped = agent.status === 'stopped';
   return (
     <section className="outputs">
+      {onOpenReview && agent.cwd && <button className="btn btn-go outputs-review-link" onClick={() => onOpenReview(agent.id)}>
+        Review changes{data.files.length ? ` (${data.files.length} file${data.files.length === 1 ? '' : 's'})` : ''}<Icon name="arrow" size={14} />
+      </button>}
       <CompletionReview agent={agent} refreshKey={refreshKey} />
       <div className="detail-section-heading">
         <div><h3>Outputs</h3><p>What this agent produced and got done.</p></div>

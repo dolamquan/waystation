@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import { APP_STYLES } from './verify-fixtures.mjs';
 
 // Run with the local Vite server on port 5173. All agent APIs are mocked.
 const root = resolve(import.meta.dirname, '..');
@@ -15,16 +16,7 @@ import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MotionConfig } from 'framer-motion';
 import { AgentDrawer } from './src/components/AgentDrawer.tsx';
-import './src/styles.css';
-import './src/world.css';
-import './src/reading.css';
-import './src/teams.css';
-import './src/ops.css';
-import './src/library.css';
-import './src/workbench.css';
-import './src/workspace.css';
-import './src/team-session.css';
-import './src/usage.css';
+${APP_STYLES}
 const initial = { id: 'chat-test', name: 'Pip', project: 'Waystation', vendor: 'claude', tier: 'A', status: 'idle', source: 'managed', sessionId: 'fixture', cwd: 'C:/Projects/Waystation', hooked: true, intercepting: false, canInstruct: true };
 function Fixture() {
   const [agent, setAgent] = useState(initial);
@@ -36,7 +28,7 @@ function Fixture() {
     window.addEventListener('fixture-agent', update);
     return () => { window.removeEventListener('fixture-event', publish); window.removeEventListener('fixture-agent', update); };
   }, []);
-  return <MotionConfig reducedMotion="always"><div className="workbench-content"><AgentDrawer agent={agent} hooksInstalled={true} lastEvent={event} now={Date.now()} onClose={() => {}} onSelect={() => {}} notify={() => {}} /></div></MotionConfig>;
+  return <MotionConfig reducedMotion="always"><div className="workbench-content"><AgentDrawer agent={agent} hooksInstalled={true} eventBatch={event ? [event] : []} now={Date.now()} onClose={() => {}} onSelect={() => {}} notify={() => {}} /></div></MotionConfig>;
 }
 createRoot(document.getElementById('root')).render(<Fixture />);
 `);
@@ -135,7 +127,10 @@ try {
   for (const width of [320, 768]) {
     await page.setViewportSize({ width, height: 844 });
     await page.waitForFunction(() => { const node = document.querySelector('.chat-scroll'); return node.scrollHeight - node.scrollTop - node.clientHeight < 5; });
-    assert.ok(await page.locator('.detail-tabs').evaluate(node => node.scrollWidth <= node.clientWidth), `Navigation fits ${width}px`);
+    const lastTab = page.locator('.detail-tabs button').last();
+    await lastTab.scrollIntoViewIfNeeded();
+    const tabBox = await lastTab.boundingBox();
+    assert.ok(tabBox.x >= 0 && tabBox.x + tabBox.width <= width, `Every tab can be reached at ${width}px`);
     assert.ok(await page.locator('.detail-composer').evaluate(node => node.scrollWidth <= node.clientWidth), `Composer fits ${width}px`);
     assert.ok(await page.locator('.chat-compose-area').evaluate(node => node.scrollHeight <= node.clientHeight + 1), `Composer has no nested scroll at ${width}px`);
   }

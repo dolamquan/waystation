@@ -38,6 +38,8 @@ export default defineConfig({
     host: '127.0.0.1',
     proxy: {
       '/api': { target: DAEMON, changeOrigin: true },
+      '/research-visual': { target: DAEMON, changeOrigin: true },
+      '/agent': { target: DAEMON, changeOrigin: true },
       '/ws': { target: DAEMON, changeOrigin: true, ws: true },
     },
   },

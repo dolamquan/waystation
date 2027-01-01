@@ -1,41 +1,37 @@
-/* App shell, Warp / Mastra style: flat dark planes, hairline borders, one quiet type scale.
-   Loaded last; the :root :is(...) scope outranks the older layered .workbench-content rules. */
+/* App shell: two glass plates (sidebar and main) over the ambient backdrop, one quiet type scale.
+   Plate materials live in glass.css; this file owns layout and components.
+   Loaded late; the :root :is(...) scope outranks the older layered .workbench-content rules. */
 
 /* ---------- Sidebar ---------- */
 :root .tower.workbench-content::before,
-:root .tower::before { background: var(--bg-2); border-right: 1px solid var(--line); }
+:root .tower::before { display: none; }
 :root :is(.tower) .sidebar {
-  padding: 14px 10px 12px; gap: 0;
-  background: var(--bg-2); color: var(--text); border-right: 1px solid var(--line);
+  inset: var(--gutter) auto var(--gutter) var(--gutter); width: var(--sidebar-w);
+  padding: 20px 14px 14px; gap: 0; border: 0; border-radius: var(--plate-radius); color: var(--text);
+  scrollbar-width: none;
 }
-:root :is(.tower) .sidebar-brand { gap: 10px; padding: 4px 8px; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
-:root :is(.tower) .sidebar-brand div > span { margin-top: 0; font: 400 11.5px var(--font); letter-spacing: 0; color: var(--muted); }
+:root :is(.tower) .sidebar-brand { gap: 11px; padding: 2px 8px; margin-bottom: 26px; font-size: 16px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
 /* The Waystation planet: black tile, green planet and ring, mint moon. Same artwork as the favicon and desktop icon. */
 .brand-mark,
 :root :is(.tower, .standby) .brand-mark {
-  width: 24px; height: 24px; flex: none; display: inline-block; padding: 0;
-  border: 0; border-radius: 7px; color: transparent;
+  width: 28px; height: 28px; flex: none; display: inline-block; padding: 0;
+  border: 0; border-radius: 9px; color: transparent;
   background: url('/waystation-mark.svg') center / contain no-repeat;
 }
-:root :is(.tower) .workspace-label {
-  margin: 16px 0 18px; padding: 8px; gap: 9px;
-  border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
-  font-size: 12.5px; color: var(--text);
-}
-:root :is(.tower) .workspace-avatar { width: 24px; height: 24px; border-radius: 6px; background: var(--panel-3); color: var(--muted); }
-:root :is(.tower) .workspace-label small { font-size: 11px; color: var(--muted); margin-top: 0; }
-:root :is(.tower) .nav-label { padding: 0 8px; margin-bottom: 6px; font: 500 11px var(--font); letter-spacing: 0; color: var(--faint); }
-:root :is(.tower) .sidebar-nav { gap: 1px; }
+:root :is(.tower) .sidebar-nav { gap: 2px; }
+/* Three groups by how often you go there: live work, building, records. Space does the grouping. */
+:root :is(.tower) .sidebar-nav .nav-group-start { margin-top: 20px; }
 :root :is(.tower) .sidebar-nav button {
-  height: 32px; padding: 0 8px; gap: 9px;
-  border: 0; border-radius: 6px; background: transparent;
-  color: var(--text-2); font-size: 13px; font-weight: 450;
-  transition: background 120ms, color 120ms;
+  height: 38px; padding: 0 12px; gap: 12px;
+  border: 0; border-radius: 12px; background: transparent;
+  color: var(--text-2); font-size: 13.5px; font-weight: 450;
+  transition: background 160ms, color 160ms;
 }
-:root :is(.tower) .sidebar-nav button > svg { width: 16px; height: 16px; color: var(--muted); }
-:root :is(.tower) .sidebar-nav button:hover { background: var(--panel-2); color: var(--text); }
-:root :is(.tower) .sidebar-nav .nav-active { background: var(--panel-3); color: var(--text); border: 0; }
-:root :is(.tower) .sidebar-nav .nav-active > svg { color: var(--text); }
+:root :is(.tower) .sidebar-nav button > svg { width: 18px; height: 18px; color: var(--muted); transition: color 160ms; }
+:root :is(.tower) .sidebar-nav button:hover { background: var(--panel); color: var(--text); }
+:root :is(.tower) .sidebar-nav .nav-active[aria-current='page'],
+:root :is(.tower) .sidebar-nav .nav-active[aria-current='page']:hover { background: var(--panel-3); color: var(--text); font-weight: 550; border: 0; }
+:root :is(.tower) .sidebar-nav .nav-active > svg { color: var(--green-text); }
 :root :is(.tower) .sidebar-nav .nav-coming-soon {
   gap: 6px; cursor: default; opacity: 1; background: transparent; color: var(--muted);
 }
@@ -45,53 +41,75 @@
 :root :is(.tower) .nav-coming-soon-note {
   margin-left: auto; flex: none; white-space: nowrap; color: var(--muted); font-size: 10.5px; font-weight: 500;
 }
-:root :is(.tower) .nav-count { padding: 0; background: transparent; font: 500 11px var(--mono); color: var(--faint); }
-:root :is(.tower) .nav-active .nav-count { background: transparent; color: var(--muted); }
-:root :is(.tower) .nav-count.nav-alert { color: var(--amber-text); }
-:root :is(.tower) .sidebar-bottom { padding-top: 24px; }
-:root :is(.tower) .integration-card { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-:root :is(.tower) .integration-card > svg { color: var(--muted); margin-bottom: 8px; }
-:root :is(.tower) .integration-card strong { font-size: 12.5px; font-weight: 600; color: var(--text); }
-:root :is(.tower) .integration-card p { margin: 4px 0 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
-:root :is(.tower) .integration-card button {
-  height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px;
-  background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 500;
+:root :is(.tower) .nav-count { padding: 0; background: transparent; font: 500 12px var(--font); font-variant-numeric: tabular-nums; color: var(--faint); }
+:root :is(.tower) .nav-active .nav-count { background: transparent; color: var(--text-2); }
+:root :is(.tower) .nav-count.nav-alert { min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--amber-text); color: var(--on-primary); font-weight: 600; line-height: 20px; text-align: center; }
+:root :is(.tower) .sidebar-bottom { display: grid; gap: 10px; padding: 24px 0 0; }
+:root :is(.tower) .sidebar-hooks {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 38px; padding: 0 12px;
+  border: 0; border-radius: 12px; background: var(--panel); color: var(--text-2); font: 450 13px var(--font); text-align: left; cursor: pointer;
+  transition: background 160ms, color 160ms;
 }
-:root :is(.tower) .integration-card button:hover { background: var(--panel-3); }
-:root :is(.tower) .sidebar-status { padding: 12px 6px 0; font: 11px var(--font); color: var(--muted); }
-:root :is(.tower) .sidebar-status small { padding: 0; font: 11px var(--mono); color: var(--faint); }
+:root :is(.tower) .sidebar-hooks:hover { background: var(--panel-3); color: var(--text); }
+:root :is(.tower) .sidebar-hooks > svg { width: 18px; height: 18px; color: var(--muted); }
+:root :is(.tower) .sidebar-hooks.is-missing > svg { color: var(--amber-text); }
+:root :is(.tower) .sidebar-status { gap: 10px; flex: none; white-space: nowrap; padding: 0 12px; font: 12px var(--font); color: var(--muted); }
+:root :is(.tower) .sidebar-status small { padding: 0; font: 12px var(--font); color: var(--faint); }
 .connection-dot { background: var(--faint); }
-.connection-dot.live { background: var(--green-text); box-shadow: 0 0 0 3px var(--green-soft); }
+.connection-dot.live { background: var(--green-text); }
 
-/* ---------- Top bar + page header ---------- */
-:root :is(.tower) .main-shell { background: var(--bg); }
-:root :is(.tower) .topbar {
-  position: sticky; top: 0; z-index: 20;
-  min-height: 52px; padding: 0 24px;
-  background: var(--bg); border-bottom: 1px solid var(--line);
+/* Collapsed to icons. The phone layout has its own navigation, so this is for wider windows only. */
+@media (min-width: 701px) {
+  :root .tower.sidebar-slim { --sidebar-w: 64px; }
+  :root .tower.sidebar-slim .sidebar { padding-inline: 10px; overflow-x: hidden; }
+  :root .tower.sidebar-slim :is(.sidebar-brand > div, .nav-text) { display: none; }
+  :root .tower.sidebar-slim .sidebar-brand { justify-content: center; padding: 2px 0; }
+  :root .tower.sidebar-slim :is(.sidebar-nav button, .sidebar-hooks) { position: relative; justify-content: center; padding: 0; }
+  :root .tower.sidebar-slim .sidebar-nav button > :not(svg, .nav-alert) { display: none; }
+  :root .tower.sidebar-slim .nav-count { position: absolute; top: 2px; right: 2px; min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
+  :root .tower.sidebar-slim .sidebar-status { justify-content: center; padding-inline: 0; font-size: 0; }
+  :root .tower.sidebar-slim .sidebar-status small { display: none; }
 }
-:root :is(.tower) .breadcrumb { gap: 8px; font-size: 13px; color: var(--muted); }
-:root :is(.tower) .breadcrumb > span { color: var(--faint); }
-:root :is(.tower) .breadcrumb strong { font-weight: 500; color: var(--text); }
-:root :is(.tower) .topbar-actions { gap: 6px; }
-:root :is(.tower) .dashboard-content { max-width: 1600px; padding: 28px 32px 24px; }
-:root :is(.tower) .page-heading { min-height: 0; margin-bottom: 20px; gap: 16px; align-items: flex-end; }
-:root :is(.tower) .page-heading h1 { margin: 0 0 4px; font: 600 22px/1.25 var(--font); letter-spacing: -0.02em; color: var(--text); }
-:root :is(.tower) .page-heading p { margin: 0; font-size: 13px; color: var(--muted); }
-:root :is(.tower) .page-heading-tools { display: flex; align-items: center; gap: 8px; }
-:root :is(.tower) .dashboard-footer { margin-top: 32px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--faint); }
-:root :is(.tower) .dashboard-footer span { color: var(--faint); }
+@media (max-width: 700px) { :root :is(.tower) .topbar .icon-btn.sidebar-toggle { display: none; } }
+
+/* ---------- Main plate + page header ---------- */
+/* The plate scrolls inside itself, so its rounded edge and the backdrop around it never move. */
+@media (min-width: 701px) {
+  :root .tower { min-height: 100dvh; }
+  :root :is(.tower) .main-shell {
+    position: relative; height: calc(100dvh - 2 * var(--gutter));
+    margin: var(--gutter) var(--gutter) var(--gutter) calc(var(--sidebar-w) + 2 * var(--gutter));
+    border-radius: var(--plate-radius); overflow: hidden auto; scrollbar-gutter: stable; scrollbar-width: thin;
+    display: flex; flex-direction: column;
+  }
+  /* Offset the page itself, since .tower would otherwise collapse the plate's top margin. */
+  :root .tower { padding-top: 0.02px; }
+}
+:root :is(.tower) .main-shell { background: transparent; }
+:root :is(.tower) .topbar {
+  position: sticky; top: 0; z-index: 20; flex: none; gap: 14px;
+  min-height: var(--topbar-h); padding: 0 24px 0 20px; border: 0;
+}
+:root :is(.tower) .topbar-title { min-width: 0; margin-right: auto; }
+:root :is(.tower) .topbar-title h1 { margin: 0; font: 600 20px/1.25 var(--font); letter-spacing: -0.02em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root :is(.tower) .topbar-title p { margin: 2px 0 0; font-size: 13px; line-height: 1.35; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root :is(.tower) .topbar-actions { flex: none; gap: 8px; }
+:root :is(.tower) .topbar .palette-trigger { min-height: 36px; padding: 0 8px 0 12px; border-color: transparent; background: var(--panel-2); color: var(--muted); font-weight: 450; }
+:root :is(.tower) .topbar .palette-trigger .btn-label { min-width: 92px; text-align: left; }
+:root :is(.tower) .topbar .icon-btn { width: 36px; height: 36px; }
+:root :is(.tower) .topbar .btn-go { min-height: 36px; }
+:root :is(.tower) .dashboard-content { width: 100%; max-width: 1640px; flex: 1 0 auto; padding: 8px 24px 28px; }
 
 /* ---------- Buttons ---------- */
 :root :is(.tower, .modal-backdrop, .standby) .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 32px; height: auto; padding: 0 12px;
-  border: 1px solid var(--line-strong); border-radius: 6px;
-  background: var(--panel-2); color: var(--text);
+  min-height: 34px; height: auto; padding: 0 14px;
+  border: 1px solid transparent; border-radius: 10px;
+  background: var(--panel-3); color: var(--text);
   font: 500 13px/1 var(--font); box-shadow: none;
   transition: background 120ms, border-color 120ms, opacity 120ms;
 }
-:root :is(.tower, .modal-backdrop, .standby) .btn:hover:not(:disabled) { background: var(--panel-3); border-color: var(--faint); color: var(--text); }
+:root :is(.tower, .modal-backdrop, .standby) .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 18%, transparent); border-color: transparent; color: var(--text); }
 :root :is(.tower, .modal-backdrop, .standby) .btn:disabled { opacity: 0.45; }
 :root :is(.tower, .modal-backdrop, .standby) .btn-small { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
 :root :is(.tower, .modal-backdrop, .standby) .btn-go { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
@@ -99,132 +117,136 @@
 :root :is(.tower, .modal-backdrop, .standby) .btn-ghost { background: transparent; border-color: transparent; }
 :root :is(.tower, .modal-backdrop, .standby) .btn-ghost:hover:not(:disabled) { background: var(--panel-2); border-color: transparent; }
 :root :is(.tower, .modal-backdrop) .btn-ok { color: var(--green-text); border-color: var(--green-line); background: var(--green-soft); }
-:root :is(.tower, .modal-backdrop) .btn-danger { color: var(--red-text); border-color: var(--red-line); background: var(--red-soft); }
+:root :is(.tower, .modal-backdrop) .btn-danger { color: var(--red-text); border-color: transparent; background: var(--red-soft); }
 :root :is(.tower, .modal-backdrop) .btn-warn { color: var(--amber-text); border-color: var(--amber-line); background: var(--amber-soft); }
 :root :is(.tower, .modal-backdrop) .icon-btn {
   display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
-  border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted);
+  border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--muted);
 }
 :root :is(.tower, .modal-backdrop) .icon-btn:hover { background: var(--panel-2); color: var(--text); }
 
 /* ---------- Inputs ---------- */
 :root :is(.tower, .modal-backdrop) :is(.text-input, .code-input, select, textarea) {
-  background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--text);
+  background: var(--field); border: 1px solid var(--line); border-radius: 10px; color: var(--text);
 }
 :root :is(.tower, .modal-backdrop) .agent-composer .text-input { background: transparent; border: 0; }
 :root :is(.tower, .modal-backdrop) :is(.text-input, .code-input, select, textarea):focus {
   border-color: var(--faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 8%, transparent); outline: none;
 }
 :root :is(.tower) .search-field, :root :is(.tower) .sort-select, :root :is(.tower) .view-toggle {
-  height: 32px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--text); box-shadow: none;
+  height: 36px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--text); box-shadow: none;
 }
+/* One choice of a few: a recessed track with the chosen option solid. */
+:root :is(.tower, .modal-backdrop) :is(.segmented, .review-segmented) { gap: 3px; padding: 3px; border: 0; border-radius: 12px; background: var(--track); }
+:root :is(.tower, .modal-backdrop) :is(.segmented, .review-segmented) button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 9px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+:root :is(.tower, .modal-backdrop) .segmented button.seg-on,
+:root :is(.tower, .modal-backdrop) .review-segmented button[aria-pressed='true'] { background: var(--primary); color: var(--on-primary); box-shadow: none; }
 :root :is(.tower) .search-field:focus-within { border-color: var(--faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 8%, transparent); }
 :root :is(.tower) .search-field input { background: transparent; border: 0; font-size: 13px; }
 :root :is(.tower) .view-toggle { padding: 2px; gap: 2px; }
-:root :is(.tower) .view-toggle button { border: 0; border-radius: 4px; background: transparent; color: var(--muted); }
+:root :is(.tower) .view-toggle button { border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
 :root :is(.tower) .view-toggle .view-active { background: var(--panel-3); color: var(--text); }
 
 /* ---------- Chips + pills ---------- */
 :root :is(.tower) .chip {
-  height: 28px; padding: 0 10px; gap: 6px;
-  border: 1px solid var(--line); border-radius: 6px; background: transparent;
+  height: 32px; padding: 0 13px; gap: 7px;
+  border: 1px solid var(--line); border-radius: 99px; background: transparent;
   color: var(--muted); font-size: 12.5px; font-weight: 500; box-shadow: none;
 }
 :root :is(.tower) .chip:hover { color: var(--text); background: var(--panel-2); }
-:root :is(.tower) .chip-on, :root :is(.tower) .chip-on:hover { background: var(--panel-3); border-color: var(--line-strong); color: var(--text); }
-:root :is(.tower) .chip-count { background: transparent; padding: 0; font: 500 11px var(--mono); color: var(--faint); }
+:root :is(.tower) .chip-on, :root :is(.tower) .chip-on:hover { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 500; }
+:root :is(.tower) .chip-count { background: transparent; padding: 0; font: 500 12px var(--font); font-variant-numeric: tabular-nums; color: inherit; opacity: 0.7; }
 :root :is(.tower, .modal-backdrop) .status-pill {
-  height: 20px; padding: 0 7px; gap: 5px; border: 1px solid var(--line); border-radius: 999px;
+  height: 22px; padding: 0 9px; gap: 6px; border: 1px solid transparent; border-radius: 999px;
   background: transparent; color: var(--muted); font-size: 11px; font-weight: 500;
 }
-:root :is(.tower, .modal-backdrop) .pill-busy { color: var(--green-text); border-color: var(--green-line); background: var(--green-soft); }
+:root :is(.tower, .modal-backdrop) .pill-busy { color: var(--green-text); background: var(--green-soft); }
 :root :is(.tower, .modal-backdrop) .pill-waiting { color: var(--amber-text); border-color: var(--amber-line); background: var(--amber-soft); }
 :root :is(.tower, .modal-backdrop) .pill-stopped { color: var(--faint); }
 
-/* ---------- Summary strip (fleet + ops metrics) ---------- */
-:root :is(.tower) :is(.fleet-metrics, .ops-metrics) {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0;
-  margin-bottom: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden;
+/* ---------- Summary tiles (fleet + ops metrics) ---------- */
+:root :is(.tower) .fleet-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 28px; border: 0; border-radius: 0; background: none; overflow: visible; }
+:root :is(.tower) .fleet-metrics .metric {
+  display: flex; flex-direction: column; min-height: 0; padding: 16px 18px; gap: 0;
+  border: 0; border-radius: var(--tile-radius); background: var(--panel); box-shadow: none; color: var(--text); text-align: left;
 }
-:root :is(.tower) :is(.fleet-metrics, .ops-metrics) .metric {
-  min-height: 0; padding: 14px 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none; text-align: left;
-}
-:root :is(.tower) :is(.fleet-metrics, .ops-metrics) .metric + .metric { border-left: 1px solid var(--line); }
-:root :is(.tower) :is(.fleet-metrics, .ops-metrics) .metric-label { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0; text-transform: none; }
-:root :is(.tower) :is(.fleet-metrics, .ops-metrics) .metric-label > svg { width: 14px; height: 14px; color: var(--faint); }
-:root :is(.tower) :is(.fleet-metrics, .ops-metrics) .metric-value { margin: 6px 0 2px; font: 600 22px/1.2 var(--font); letter-spacing: -0.02em; color: var(--text); font-variant-numeric: tabular-nums; }
-:root :is(.tower) :is(.fleet-metrics, .ops-metrics) .metric-note { font-size: 11.5px; color: var(--muted); }
-:root :is(.tower) .fleet-metrics .metric-button { cursor: pointer; }
-:root :is(.tower) .fleet-metrics .metric-button:hover { background: var(--panel-2); }
-:root :is(.tower) .fleet-metrics .metric-attention .metric-value, :root :is(.tower) .fleet-metrics .metric-attention .metric-label { color: var(--amber-text); }
-:root :is(.tower) .metric-indicator { font-size: 11px; color: var(--muted); }
+:root :is(.tower) .fleet-metrics .metric-label { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 500; color: var(--text-2); }
+:root :is(.tower) .fleet-metrics .metric-label > svg { width: 16px; height: 16px; color: var(--muted); }
+:root :is(.tower) .fleet-metrics .metric-value { margin: 10px 0 2px; padding: 0; font: 600 28px/1.15 var(--font); letter-spacing: -0.03em; color: var(--text); font-variant-numeric: tabular-nums; }
+:root :is(.tower) .fleet-metrics .metric-note { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+:root :is(.tower) .fleet-metrics .metric-button { cursor: pointer; transition: background 160ms; }
+:root :is(.tower) .fleet-metrics .metric-button:hover { background: var(--panel-3); }
+/* A lit tile means something is happening: lime while agents work, amber while one waits for you. */
+:root :is(.tower) .fleet-metrics .metric-lit { background: var(--lit); }
+:root :is(.tower) .fleet-metrics .metric-attention,
+:root :is(.tower) .fleet-metrics .metric-attention:hover { background: var(--lit-amber); }
+:root :is(.tower) .fleet-metrics :is(.metric-lit, .metric-attention) :is(.metric-label, .metric-label > svg, .metric-value, .metric-note) { color: var(--on-lit); }
 
 /* ---------- Sections + cards ---------- */
-:root :is(.tower) .section-heading h2 { font: 600 15px/1.3 var(--font); letter-spacing: -0.01em; color: var(--text); }
-:root :is(.tower) .section-heading p { font-size: 12.5px; color: var(--muted); }
-:root :is(.tower) .section-count { margin-left: 8px; padding: 0; background: transparent; font: 500 12px var(--mono); color: var(--faint); }
-:root :is(.tower) .live-label { font-size: 12px; color: var(--muted); }
+:root :is(.tower) .section-heading h2 { font: 600 17px/1.3 var(--font); letter-spacing: -0.015em; color: var(--text); }
+:root :is(.tower) .section-heading p { font-size: 13px; color: var(--muted); }
+:root :is(.tower) .section-count { margin-left: 2px; padding: 0; border: 0; background: transparent; font: 500 14px var(--font); font-variant-numeric: tabular-nums; color: var(--faint); }
+:root :is(.tower) .live-label { font: 12.5px var(--font); color: var(--muted); }
 :root :is(.tower) .card {
-  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: none; color: var(--text);
-  transition: border-color 140ms, background 140ms;
+  gap: 12px; padding: 18px; border: 1px solid transparent; border-radius: var(--tile-radius); background: var(--panel); box-shadow: none; color: var(--text);
+  transition: border-color 160ms, background 160ms;
 }
-:root :is(.tower) .card:hover { border-color: var(--line-strong); background: var(--panel); box-shadow: none; }
-:root :is(.tower) .card-selected, :root :is(.tower) .card-selected:hover { border-color: var(--text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 10%, transparent); }
-:root :is(.tower) .card.status-waiting { border-color: var(--amber-line); }
+:root :is(.tower) .card:hover { border-color: transparent; background: var(--panel-2); box-shadow: none; }
+:root :is(.tower) .card-selected, :root :is(.tower) .card-selected:hover { border-color: var(--text); box-shadow: none; }
+:root :is(.tower) .card.status-waiting { border-color: var(--amber-line); background: var(--amber-soft); }
 :root :is(.tower) .card-crew-avatar { background: transparent; border: 0; padding: 0; }
-:root :is(.tower) .card-name { font-size: 14px; font-weight: 600; color: var(--text); }
-:root :is(.tower) .card-provider, :root :is(.tower) .card-provider > span, :root :is(.tower) .card-project { font-size: 12px; color: var(--muted); }
-:root :is(.tower) .card .activity { border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); }
-:root :is(.tower) .card-foot { border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
-:root :is(.tower) :is(.team-card, .schedule-card, .template-card) { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: none; }
-:root :is(.tower) :is(.team-card, .schedule-card, .template-card):hover { border-color: var(--line-strong); }
+:root :is(.tower) .card-name { font-size: 14.5px; font-weight: 600; color: var(--text); }
+:root :is(.tower) .card-provider, :root :is(.tower) .card-provider > span, :root :is(.tower) .card-project { font: 12.5px var(--font); color: var(--muted); }
+/* What the agent is doing now reads as text on the tile, not as a box inside it. */
+:root :is(.tower) .card .activity { min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+:root :is(.tower) .card .activity-label { display: none; }
+:root :is(.tower) .card .activity-text { font: 13px/1.55 var(--font); color: var(--text-2); }
+:root :is(.tower) .card-foot { padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+:root :is(.tower) .card-foot .tier { padding: 0; border: 0; background: none; font-size: 12px; font-weight: 450; color: var(--muted); }
+:root :is(.tower) .card-foot .tier-A { color: var(--text-2); }
+:root :is(.tower) .team-card { border: 1px solid transparent; border-radius: var(--tile-radius); background: var(--panel); box-shadow: none; }
+:root :is(.tower) .team-card:hover { background: var(--panel-2); }
 :root :is(.tower) .team-card-on { border-color: var(--text); }
 
-/* ---------- Section tabs: underline strip, or segmented cards ---------- */
-:root :is(.tower) .section-tabs { display: flex; gap: 4px; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; overflow-x: auto; scrollbar-width: none; }
+/* ---------- Section tabs: pills, the open one solid ---------- */
+:root :is(.tower) .section-tabs { display: flex; gap: 6px; padding: 0; border: 0; border-radius: 0; background: none; overflow-x: auto; scrollbar-width: none; }
 :root :is(.tower) .section-tabs > button {
-  position: relative; display: inline-flex; align-items: center; gap: 7px; flex: none;
-  height: 38px; padding: 0 10px; margin: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
-  color: var(--muted); font-size: 13px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 7px; flex: none;
+  height: 36px; min-height: 0; padding: 0 16px; margin: 0; border: 1px solid var(--line); border-radius: 99px; background: transparent; box-shadow: none;
+  color: var(--text-2); font-size: 13.5px; font-weight: 500; transition: background 160ms, color 160ms, border-color 160ms;
 }
-:root :is(.tower) .section-tabs > button:hover { color: var(--text); background: transparent; }
-:root :is(.tower) .section-tabs > button::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 1.5px; border-radius: 2px; background: transparent; }
-:root :is(.tower) .section-tabs > button[aria-selected='true'] { color: var(--text); background: transparent; box-shadow: none; }
-:root :is(.tower) .section-tabs > button[aria-selected='true']::after { background: var(--text); }
-:root :is(.tower) .section-tabs .section-tab-icon { display: inline-flex; width: auto; height: auto; padding: 0; background: none; border: 0; color: inherit; }
-:root :is(.tower) .section-tabs .section-tab-icon svg { width: 15px; height: 15px; }
-:root :is(.tower) .section-tab-count { margin-left: 6px; padding: 0; background: transparent; font: 500 11px var(--mono); color: var(--faint); }
-:root :is(.tower) .section-tabs.section-tabs-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; border: 0; overflow: visible; }
-:root :is(.tower) .section-tabs.section-tabs-cards > button {
-  height: auto; align-items: flex-start; gap: 10px; padding: 12px;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); text-align: left;
-}
-:root :is(.tower) .section-tabs.section-tabs-cards > button::before, :root :is(.tower) .section-tabs.section-tabs-cards > button::after { display: none; }
-:root :is(.tower) .section-tabs.section-tabs-cards > button:hover { border-color: var(--line-strong); background: var(--panel); }
-:root :is(.tower) .section-tabs.section-tabs-cards > button[aria-selected='true'] { border-color: var(--text); background: var(--panel-2); }
-:root :is(.tower) .section-tabs.section-tabs-cards .section-tab-icon { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--bg-2); color: var(--text-2); }
-:root :is(.tower) .section-tab-copy { display: flex; flex-direction: column; gap: 2px; }
-:root :is(.tower) .section-tab-description { font-size: 12px; font-weight: 400; color: var(--muted); line-height: 1.45; }
+:root :is(.tower) .section-tabs > button:hover { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+:root :is(.tower) .section-tabs > button[aria-selected='true'],
+:root :is(.tower) .section-tabs > button[aria-selected='true']:hover { color: var(--on-primary); background: var(--primary); border-color: var(--primary); box-shadow: none; }
+:root :is(.tower) .section-tabs .section-tab-icon { display: none; }
+:root :is(.tower) .section-tabs .section-tab-label { font-weight: inherit; }
+:root :is(.tower) .section-tab-count { margin-left: 0; padding: 0; background: transparent; font: 500 12.5px var(--font); font-variant-numeric: tabular-nums; color: inherit; opacity: 0.7; }
 
 /* ---------- Empty states ---------- */
-:root :is(.tower) :is(.empty, .panel-empty) { border: 1px dashed var(--line-strong); border-radius: 12px; background: transparent; padding: 40px 24px; text-align: center; }
-:root :is(.tower) :is(.empty-icon, .panel-empty-icon) {
-  display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; margin: 0 auto 12px;
-  border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); color: var(--text-2);
-}
-:root :is(.tower) :is(.empty, .panel-empty) h3 { margin: 0 0 6px; font: 600 15px/1.3 var(--font); color: var(--text); }
-:root :is(.tower) :is(.empty, .panel-empty) p { margin: 0 auto 14px; max-width: min(72ch, 100%); font-size: 13px; color: var(--muted); }
+:root :is(.tower) :is(.empty, .panel-empty) { min-height: 0; border: 0; border-radius: 0; background: transparent; padding: 44px 24px; text-align: center; }
+:root :is(.tower) :is(.empty-icon, .panel-empty-icon) { display: none; }
+:root :is(.tower) :is(.empty, .panel-empty) h3 { margin: 0 0 6px; font: 600 16px/1.3 var(--font); letter-spacing: -0.01em; color: var(--text); }
+:root :is(.tower) :is(.empty, .panel-empty) p { margin: 0 auto; max-width: min(56ch, 100%); font-size: 13.5px; line-height: 1.55; color: var(--muted); }
+:root :is(.tower) :is(.empty, .panel-empty) .btn { margin-top: 18px; }
 
 /* ---------- Drawer, modal, toasts ---------- */
-:root :is(.tower) .drawer { background: var(--panel); border-left: 1px solid var(--line); box-shadow: -24px 0 48px -24px var(--shadow-ink); color: var(--text); }
+:root :is(.tower) .drawer { color: var(--text); }
 :root :is(.tower) .drawer-head { border-bottom: 1px solid var(--line); }
 :root .modal-backdrop { background: var(--overlay); }
-:root :is(.modal-backdrop) .modal { background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 24px 64px -16px var(--shadow-ink); color: var(--text); }
-:root :is(.modal-backdrop) .modal-head { border-bottom: 1px solid var(--line); }
-:root :is(.modal-backdrop) .modal-head h2 { font: 600 15px/1.3 var(--font); color: var(--text); }
-:root :is(.modal-backdrop) .modal-foot { border-top: 1px solid var(--line); background: var(--bg-2); }
-:root .toast { background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: 8px; color: var(--text); box-shadow: 0 16px 40px -16px var(--shadow-ink); font-size: 13px; }
-:root .toast-ok { border-color: var(--line-strong); }
+:root :is(.modal-backdrop) .modal { --modal-pad: 26px; --modal-pad-bottom: var(--modal-pad); --modal-head-gap: 12px; padding: 0 var(--modal-pad) var(--modal-pad-bottom); border-radius: var(--plate-radius); color: var(--text); }
+/* Header and footer are bands that reach the panel's edges; the negative margins cancel the panel's own padding. */
+:root :is(.modal-backdrop) .modal-head { margin: 0 calc(-1 * var(--modal-pad)) var(--modal-head-gap); padding: 18px var(--modal-pad) 8px; border-bottom: 0; }
+/* Line the close mark up with the content edge, not its larger hit area. */
+:root :is(.modal-backdrop) .modal-head > .icon-btn { margin-right: -8px; }
+:root :is(.modal-backdrop) .modal-head h2 { font: 600 18px/1.3 var(--font); letter-spacing: -0.02em; color: var(--text); }
+:root :is(.modal-backdrop) .modal-foot {
+  margin: 20px calc(-1 * var(--modal-pad)) calc(-1 * var(--modal-pad-bottom));
+  padding: 14px var(--modal-pad) calc(14px + var(--modal-pad-bottom) - var(--modal-pad));
+  border-top: 1px solid var(--line); background: transparent;
+}
+:root :is(.modal-backdrop) .form .modal-foot { margin-top: 2px; }
+:root :is(.modal-backdrop) p.modal-body { margin: 0; }
+:root .toast { border: 1px solid var(--line-strong); border-radius: 14px; color: var(--text); font-size: 13.5px; }
 :root .toast-error { border-color: var(--red-line); color: var(--red-text); }
 
 /* ---------- Welcome / standby ---------- */
@@ -262,25 +284,8 @@
   .waystation-welcome .standby-header { padding: 14px 16px; }
   .welcome-world-canvas .graph-lanes { grid-template-columns: 1fr; }
   .welcome-world-canvas .graph-team { grid-column: auto; }
-  :root :is(.tower) :is(.fleet-metrics, .ops-metrics) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  :root :is(.tower) :is(.fleet-metrics, .ops-metrics) .metric:nth-child(3) { border-left: 0; }
-  :root :is(.tower) :is(.fleet-metrics, .ops-metrics) .metric:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  :root :is(.tower) .fleet-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
-  :root :is(.tower) .dashboard-content { padding: 20px 16px; }
   :root :is(.tower) .topbar { padding: 0 16px; }
-}
-
-/* Narrow: the sidebar becomes a top bar with one scrollable row of destinations. */
-@media (max-width: 700px) {
-  :root :is(.tower) .sidebar { width: 100%; padding: 12px 16px 0; border-right: 0; border-bottom: 1px solid var(--line); }
-  :root :is(.tower) .workspace-label, :root :is(.tower) .nav-label, :root :is(.tower) .sidebar-bottom { display: none; }
-  :root :is(.tower) .sidebar-nav { display: flex; flex-direction: row; gap: 4px; margin: 12px -16px 0; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none; }
-  :root :is(.tower) .sidebar-nav button { flex: none; white-space: nowrap; }
-  :root :is(.tower) .main-shell { margin-left: 0; }
-  :root :is(.tower) .topbar { position: static; padding: 8px 16px; flex-wrap: wrap; }
-  :root :is(.tower) .breadcrumb { display: none; }
-  :root :is(.tower) .topbar-actions { width: 100%; justify-content: flex-end; }
-  :root :is(.tower) .page-heading { flex-direction: column; align-items: flex-start; }
-  :root :is(.tower) .agent-world { margin-left: -16px; margin-right: -16px; border-radius: 0; border-left: 0; border-right: 0; }
 }

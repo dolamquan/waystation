@@ -1,7 +1,9 @@
-import { folder, officeName } from '../../stationOffices.ts';
+import { folder, officeName, type StationOffice } from '../../stationOffices.ts';
 import { itemCwd, itemStatus, type BoardItem } from './boardItems.ts';
 
 export const UNASSIGNED_KEY = 'unassigned';
+/** The project strip's "All projects" chip. */
+export const ALL_PROJECTS = 'all';
 
 /** One project folder on the console board: the sessions whose working folder is the same place. */
 export interface BoardFolder {
@@ -41,6 +43,28 @@ export function groupByFolder(items: readonly BoardItem[], now: number): BoardFo
     };
   }).sort((a, b) => Number(a.key === UNASSIGNED_KEY) - Number(b.key === UNASSIGNED_KEY)
     || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+}
+
+/** The workspace key of a board item: its normalised working folder, or Unassigned. */
+export const itemFolderKey = (item: BoardItem): string => folder(itemCwd(item))?.key ?? UNASSIGNED_KEY;
+
+/**
+ * The board's project strip, taken from the shared workspace list (the same tabs the agent overview shows, in the same
+ * order and with the same names), each holding the board items whose folder it is. Nothing else adds a project.
+ */
+export function boardFoldersFor(workspaces: readonly StationOffice[], items: readonly BoardItem[], now: number): BoardFolder[] {
+  const byKey = new Map(groupByFolder(items, now).map((group) => [group.key, group]));
+  return workspaces.map((workspace): BoardFolder => {
+    const group = byKey.get(workspace.key);
+    return { key: workspace.key, name: workspace.name, path: workspace.path, items: group?.items ?? [], needsYou: group?.needsYou ?? 0, running: group?.running ?? 0 };
+  });
+}
+
+/** Items in closed workspaces are hidden from the board, as their tabs are hidden from the overview. */
+export function itemsOutside(items: readonly BoardItem[], closedKeys: readonly string[]): readonly BoardItem[] {
+  if (closedKeys.length === 0) return items;
+  const closed = new Set(closedKeys);
+  return items.filter((item) => !closed.has(itemFolderKey(item)));
 }
 
 /** The wanted folder while it still exists, else the one with the most recent activity, else the first. */

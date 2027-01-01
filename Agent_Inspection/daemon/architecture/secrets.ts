@@ -38,9 +38,19 @@ export class AgentSecrets {
     this.deps.audit(previous ? 'agent_secret_replace' : 'agent_secret_create', r.id, { kind: r.kind, scope: r.scope }); return this.list().find(s => s.id === r.id)!;
   }
   revoke(id: string): void { const r = this.record(id); if (r.storageKey.startsWith('architecture-brain:')) { const brainId = r.storageKey.split(':')[1]; const brain = this.deps.store.loadRecord<BrainConnection>('brain_connections', brainId); if (brain) this.deps.store.saveRecord('brain_connections', { ...brain, keyRequired: true }); } this.deps.secrets.delete(r.storageKey); this.deps.audit('agent_secret_revoke', id, {}); }
-  reference(project: string, id: unknown, kind: AgentSecret['kind']): string {
+  reference(project: string, id: unknown, kind: AgentSecret['kind'] | readonly AgentSecret['kind'][]): string {
+    const kinds: readonly AgentSecret['kind'][] = Array.isArray(kind) ? kind : [kind];
     const r = this.record(id); if (r.scope !== 'workspace' && !same(r.project, project)) throw new LibraryInputError('This secret is unavailable in the selected project.');
-    if (r.kind !== kind) throw new LibraryInputError(`Select a saved ${kind} secret.`); if (!this.deps.secrets.has(r.storageKey)) throw new LibraryInputError('This secret is revoked. Replace its value before using it.'); return r.storageKey;
+    if (!kinds.includes(r.kind)) throw new LibraryInputError(`Select a saved ${kinds.join(' or ')} secret.`); if (!this.deps.secrets.has(r.storageKey)) throw new LibraryInputError('This secret is revoked. Replace its value before using it.'); return r.storageKey;
+  }
+  /**
+   * Links a saved secret to an Authorization header. A complete authorization header is sent as saved; an API key is
+   * sent as `Bearer <key>` unless the caller asks for the raw key (APIs that expect `Authorization: <key>`).
+   */
+  authorization(project: string, id: unknown, format: unknown = 'bearer'): { source: string; prefix: '' | 'Bearer ' } {
+    if (format !== 'bearer' && format !== 'raw') throw new LibraryInputError('Choose how the key is sent: Bearer or raw.');
+    const source = this.reference(project, id, ['api-key', 'authorization']);
+    return { source, prefix: this.record(id).kind === 'api-key' && format === 'bearer' ? 'Bearer ' : '' };
   }
   sanitize(project: string, text: string): string { for (const r of this.records().filter(r => r.scope === 'workspace' || same(r.project, project))) { const value = this.deps.secrets.get(r.storageKey); if (value) text = text.split(value).join('[redacted]'); } return text; }
 }

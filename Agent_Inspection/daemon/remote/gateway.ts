@@ -82,10 +82,19 @@ export class RemoteGateway {
   private sweep?: NodeJS.Timeout;
   private readonly sockets = new Map<string, Set<Duplex>>();
   private pairAttempts: number[] = [];
-  private readonly allowedHosts: Set<string>;
+  private allowedHosts: ReadonlySet<string>;
 
   constructor(private readonly options: GatewayOptions, private readonly port: number) {
-    this.allowedHosts = new Set([...options.hostnames.map((host) => host.toLowerCase()), `127.0.0.1:${port}`, `localhost:${port}`]);
+    this.allowedHosts = this.hostSet(options.hostnames);
+  }
+
+  /** Replaces the host names devices may use (built-in Tailscale learns its name after starting). */
+  setHostnames(hostnames: readonly string[]): void {
+    this.allowedHosts = this.hostSet(hostnames);
+  }
+
+  private hostSet(hostnames: readonly string[]): ReadonlySet<string> {
+    return new Set([...hostnames.map((host) => host.toLowerCase()), `127.0.0.1:${this.port}`, `localhost:${this.port}`]);
   }
 
   private get now(): number {

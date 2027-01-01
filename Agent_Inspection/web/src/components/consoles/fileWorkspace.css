@@ -48,6 +48,5 @@
 .nb-live-outputs .nb-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .nb-html-output { display: block; width: 100%; height: 240px; border: 0; background: var(--deep); }
 .nb-add-cell { justify-self: start; }
-.pdf-page-wrap { width: 100%; max-width: 900px; }
 .ide-workspace .pdf-view { min-height: 100%; }
 @media (max-width: 560px) { .ide-toolbar { gap: 4px; padding: 5px; } .ide-path { flex-basis: 100%; order: -1; } .ide-explorer { max-width: 45%; width: 170px; } .nb-edit-cells { padding: 8px; gap: 10px; } .nb-toolbar select { max-width: 150px; } }

@@ -3,11 +3,14 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Server } from 'node:http';
-import { DAEMON_HOST, DAEMON_PORT, paths } from './config.ts';
+import { DAEMON_HOST, DAEMON_PORT, paths, usesDefaultHome } from './config.ts';
 import { Tower } from './tower.ts';
 import { startServer } from './api/server.ts';
 import { DEV_WEB_PORT } from './api/security.ts';
 import { acquireInstance, pidIsAlive } from './runtime/instance.ts';
+import { foundryHome } from './foundry/config.ts';
+import { KeepRunning } from './foundry/keepRunning.ts';
+import { findTailnetBinary, tailnetHostname } from './remote/tailnet.ts';
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dev = process.argv.includes('--dev');
@@ -24,9 +27,11 @@ async function main(): Promise<void> {
   let published = false;
   let shuttingDown = false;
   const startedAt = Date.now();
+  const foundry = new KeepRunning(foundryHome());
   const shutdown = async (code = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    foundry.end();
     try {
       if (published) {
         rmSync(paths.daemonInfo, { force: true });
@@ -61,12 +66,15 @@ async function main(): Promise<void> {
     tower = new Tower();
     await tower.start();
     if (shuttingDown) return;
-    server = await startServer({ tower, port: DAEMON_PORT, host: DAEMON_HOST, token, webDist: join(projectRoot, 'web', 'dist'), dev, instance: { pid: process.pid, startedAt } });
+    const remoteTailnet = { binary: findTailnetBinary(), stateDir: join(paths.towerHome, 'tailnet'), hostname: tailnetHostname() };
+    server = await startServer({ tower, port: DAEMON_PORT, host: DAEMON_HOST, token, webDist: join(projectRoot, 'web', 'dist'), dev, instance: { pid: process.pid, startedAt }, remoteTailnet });
     writeFileSync(paths.daemonInfo, JSON.stringify({ port: DAEMON_PORT, token, pid: process.pid, startedAt, dev }), { mode: 0o600 });
     // The agent channel CLI reads only this: a token that opens /agent/channel/*, never the operator API.
     writeFileSync(paths.channelsInfo, JSON.stringify({ port: DAEMON_PORT, token: tower.channels.token }), { mode: 0o600 });
     writeFileSync(paths.mcpInfo, JSON.stringify({ url: `http://${DAEMON_HOST}:${DAEMON_PORT}`, token: tower.library.automation.token }), { mode: 0o600 });
     published = true;
+    // Test and demo copies of Waystation use their own data folder, and must not start the owner's Foundry.
+    if (usesDefaultHome || process.env.FOUNDRY_HOME) foundry.begin();
     if (process.env.WAYSTATION_DESKTOP === '1') {
       console.log('Waystation desktop daemon is ready. Opening the application window.');
     } else {

@@ -5,6 +5,16 @@ import { SessionHistory } from '../daemon/sessions/history.ts';
 import { makeAgent, tempDir } from './helpers.ts';
 
 describe('session history', () => {
+  it('limits to the newest sessions before filtering, and keeps older ones saved', () => {
+    const store = new TowerStore(join(tempDir(), 'limit.db'));
+    const history = new SessionHistory(store);
+    for (const [id, lastEventAt] of [['old', 1], ['newest', 3], ['middle', 2]] as const) history.remember(makeAgent({ id, name: id, sessionId: id, lastEventAt }));
+    expect(history.list([], '', '', '', 2).map(session => session.id)).toEqual(['newest', 'middle']);
+    expect(history.list([], 'old', '', '', 2)).toEqual([]);
+    expect(history.list([]).map(session => session.id)).toEqual(['newest', 'middle', 'old']);
+    expect(history.get('old')).toBeDefined();
+    store.close();
+  });
   it('persists observed runtimes without claiming conversation recovery or matching absent session ids', () => {
     const path = join(tempDir(), 'history.db');
     let store = new TowerStore(path);

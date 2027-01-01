@@ -1,5 +1,8 @@
 node_modules/
 web/dist/
+deploy/hosted/.env
+deploy/hosted/secrets/
+deploy/hosted/organizations.json
 *.log
 .desktop-verification/
 .mcp-verification/
@@ -21,3 +24,15 @@ secrets.json
 *.key
 *.pfx
 .waystation-daemon.*
+
+# Desktop installer build output
+release/
+build/node/
+build/tsnet/
+
+# Foundry: this machine's own HTTPS-inspection certificates
+daemon/foundry/docker/ca/*.crt
+
+# Python (overnight loop)
+__pycache__/
+*.py[cod]

@@ -6,6 +6,7 @@ import { Icon } from '../Icon.tsx';
 import { Confirm } from '../Modal.tsx';
 import { PanelEmpty } from '../SectionTabs.tsx';
 import type { LibraryPanelProps } from './LibraryView.tsx';
+import { ScopeControl, ScopeTag, useScopes } from './ScopeControl.tsx';
 
 /** Which doc is open below the list: an existing one (view or edit) or a new blank one. */
 type Open =
@@ -22,6 +23,7 @@ export function DocsPanel({ notify }: LibraryPanelProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Open>();
   const [deleting, setDeleting] = useState<ContextDoc>();
+  const { scopes, save: saveScope, forget: forgetScope } = useScopes('doc', notify);
 
   const load = useCallback(async () => {
     try {
@@ -54,6 +56,7 @@ export function DocsPanel({ notify }: LibraryPanelProps) {
     try {
       await docsApi.remove(doc.id);
       notify(`Deleted ${doc.title}`);
+      forgetScope(doc.id);
       if (open?.kind === 'existing' && open.id === doc.id) setOpen(undefined);
       await load();
     } catch (err) {
@@ -80,16 +83,16 @@ export function DocsPanel({ notify }: LibraryPanelProps) {
 
       {loadError && <div className="detail-load-error" role="alert"><p>Couldn’t load docs. {loadError}</p><button className="btn" onClick={() => void load()}>Try again</button></div>}
       {loading && <p className="workspace-loading" role="status">Loading documents…</p>}
-      {!loading && !loadError && docs.length === 0 && !open && <PanelEmpty icon="book" title="A spot for your project notes"><p>Drop in a Markdown file, or write a note for your agent to read.</p><button className="btn" onClick={() => setOpen({ kind: 'new' })}>Write a doc</button></PanelEmpty>}
+      {!loading && !loadError && docs.length === 0 && !open && <PanelEmpty icon="file" title="No context docs yet"><p>Drop in a Markdown file, or write a note for your agent to read.</p><button className="btn" onClick={() => setOpen({ kind: 'new' })}>Write a doc</button></PanelEmpty>}
       {docs.length > 0 && <div className="resource-toolbar"><label className="resource-search"><Icon name="search" size={16} /><input type="search" aria-label="Search context docs" placeholder="Search documents…" value={query} onChange={(e) => setQuery(e.target.value)} /></label><span className="resource-count">{docs.length} documents</span></div>}
       {query && !docs.some((doc) => `${doc.title} ${doc.filename ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())) && <PanelEmpty icon="search" title="No matching documents"><p>Try another title or filename.</p><button className="btn" onClick={() => setQuery('')}>Clear search</button></PanelEmpty>}
 
       <ul className="ops-list" aria-label="Context docs">
         {docs.filter((doc) => `${doc.title} ${doc.filename ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())).map((doc) => (
           <li key={doc.id} className={`ops-row${open?.kind === 'existing' && open.id === doc.id ? ' docs-row-open' : ''}`}>
-            <span className="docs-row-icon" aria-hidden="true"><Icon name="book" size={16} /></span>
+            <span className="docs-row-icon" aria-hidden="true"><Icon name="file" size={16} /></span>
             <div className="ops-row-main">
-              <strong>{doc.title}</strong>
+              <strong>{doc.title}<ScopeTag scope={scopes?.[doc.id]} /></strong>
               <small>{[doc.filename, formatBytes(doc.bytes), `updated ${new Date(doc.updatedAt).toLocaleString()}`].filter(Boolean).join(' · ')}</small>
             </div>
             <div className="ops-row-actions">
@@ -102,6 +105,7 @@ export function DocsPanel({ notify }: LibraryPanelProps) {
       </ul>
 
       {open?.kind === 'new' && <DocEditor key="new" notify={notify} onSaved={onSaved} onClose={() => setOpen(undefined)} />}
+      {open?.kind === 'existing' && <ScopeControl key={`scope-${open.id}`} id={open.id} scopes={scopes} onSave={saveScope} notify={notify} />}
       {open?.kind === 'existing' && (
         <OpenDoc
           key={open.id}
@@ -250,6 +254,7 @@ function DocEditor({ doc, notify, onSaved, onClose }: DocEditorProps) {
         <textarea className="code-input docs-textarea" value={content} onChange={(e) => setContent(e.target.value)} rows={18} spellCheck={false} placeholder="# Conventions&#10;&#10;- Run the tests before committing…" />
       </label>
       <small className={`docs-size${tooBig ? ' docs-size-over' : ''}`} aria-live="polite">{formatBytes(bytes)} of 200 KB</small>
+      {!doc && <small className="docs-size">Once it is created you can choose which agents get it.</small>}
       <footer className="modal-foot">
         <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
         <button type="submit" className="btn btn-go" disabled={busy || tooBig || !title.trim()}>{doc ? 'Save' : 'Create doc'}</button>

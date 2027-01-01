@@ -40,8 +40,11 @@ export function officeName(path: string | undefined, allPaths: readonly string[]
   return path === '/' ? '/' : name;
 }
 
-/** Each working folder gets an office. Team worktrees share their repository's table. */
-export function stationOffices(agents: readonly Agent[], teams: readonly TeamView[]): StationOffice[] {
+/**
+ * Each working folder gets an office. Team worktrees share their repository's table.
+ * Folders opened from Waystation (`openedPaths`) get an office even while nothing runs there yet.
+ */
+export function stationOffices(agents: readonly Agent[], teams: readonly TeamView[], openedPaths: readonly string[] = []): StationOffice[] {
   const floorTeams = teams.filter(onFloor);
   const byId = new Map(agents.map(agent => [agent.id, agent]));
   const memberFolders = new Map<string, ReturnType<typeof folder>>();
@@ -70,6 +73,10 @@ export function stationOffices(agents: readonly Agent[], teams: readonly TeamVie
   };
   for (const agent of agents) officeFor(agentFolder(agent)).agents.push(agent);
   for (const team of floorTeams) officeFor(teamFolders.get(team.id)).teams.push(team);
+  for (const path of openedPaths) {
+    const location = folder(path);
+    if (location) officeFor(location);
+  }
   const paths = [...offices.values()].flatMap(office => office.path ? [office.path] : []);
   return [...offices.values()].map(office => ({ ...office, name: officeName(office.path, paths) })).sort((a, b) => Number(a.key === UNASSIGNED) - Number(b.key === UNASSIGNED) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
 }

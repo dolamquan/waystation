@@ -1,20 +1,37 @@
 /* Project strip: one chip per working folder, scrolling sideways when there are many. */
 .project-strip { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .project-tabs { display: flex; gap: 6px; min-width: 0; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.project-tab-wrap {
+  display: inline-flex; flex: none; align-items: center; max-width: 16rem;
+  border: 1px solid var(--console-line); border-radius: 6px; background: transparent;
+}
 .project-tab {
-  display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 16rem; padding: 5px 10px;
-  border: 1px solid var(--console-line); border-radius: 999px; background: transparent;
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 10px;
+  border: 0; border-radius: 6px; background: transparent;
   color: var(--console-muted); font-size: 12px; cursor: pointer;
 }
+.project-tab-closable .project-tab { padding-right: 4px; }
 .project-tab:hover { color: var(--console-text); }
-.project-tab-on { background: var(--console-line); border-color: var(--console-accent); color: var(--console-text); }
+.project-tab-on { background: var(--console-line); border-color: var(--console-accent); }
+.project-tab-on .project-tab { color: var(--console-text); }
+/* The close button stays out of the way until you point at, focus or select a chip (as in the overview's tabs). */
+.project-tab-close {
+  display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; margin-right: 5px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--console-muted); cursor: pointer;
+  opacity: 0; transition: opacity 120ms, background 120ms, color 120ms;
+}
+.project-tab-wrap:hover .project-tab-close, .project-tab-wrap:focus-within .project-tab-close, .project-tab-on .project-tab-close { opacity: 1; }
+.project-tab-close:hover { background: color-mix(in srgb, var(--on-deep) 12%, transparent); color: var(--console-text); }
+@media (hover: none) { .project-tab-close { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .project-tab-close { transition: none; } }
+.project-strip .office-menu-trigger { color: var(--console-muted); }
 .project-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-tab-count { padding: 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--on-deep) 8%, transparent); font-size: 10px; }
 .project-tab-needs { padding: 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red-text); font-size: 10px; white-space: nowrap; }
 .project-hint { flex: none; color: var(--console-muted); font-size: 12px; }
 
 /* Folder sections (Tiles) and rail headings (Focus). */
-.console-sections { display: flex; flex-direction: column; gap: 14px; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; }
+.console-sections { display: flex; flex-direction: column; gap: 14px; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; container-type: size; }
 .folder-section { display: flex; flex-direction: column; gap: 8px; }
 .folder-head {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 2px; border: 0; background: transparent;
@@ -25,7 +42,7 @@
 .folder-chevron { display: inline-block; transition: transform 0.15s; }
 .folder-head[aria-expanded="false"] .folder-chevron { transform: rotate(-90deg); }
 .folder-section .console-tiles[hidden] { display: none; }
-.folder-section .console-tiles { flex: none; grid-auto-rows: minmax(22rem, 32rem); }
-.console-rail-folder { margin: 8px 4px 2px; color: var(--console-muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-section .console-tiles { flex: none; overflow: visible; grid-auto-rows: max(16rem, calc((100cqh - 3rem) / 2)); }
+.console-rail-folder { margin: 8px 4px 2px; color: var(--console-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .folder-chevron { transition: none; } }
 .console-rail-group { display: flex; flex-direction: column; gap: 4px; }

@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { CopilotClient, CopilotSession, MCPServerConfig, SessionConfig, SessionEvent } from '@github/copilot-sdk';
 import { MANAGED_ENV_FLAG, paths } from '../config.ts';
 import type { Agent, AgentStatus, EventKind, TokenCounts } from '../domain/types.ts';
-import { describeToolInput, projectName, summarize, taskTitle } from '../domain/text.ts';
+import { describeToolInput, projectName, summarize, summarizeBlock, taskTitle } from '../domain/text.ts';
+import { REPLY_MAX } from '../collectors/normalizers.ts';
+import { researchDenial } from './researchGuard.ts';
+import { copilotHostTools } from './libraryTools.ts';
 import { activityFromEvent } from '../../shared/plainActivity.ts';
 import { waystationInstructions } from './waystationContext.ts';
 import { extractImageRefs } from './attachments.ts';
@@ -21,6 +24,8 @@ export function copilotMcpServers(launch: ManagedLaunch): Record<string, MCPServ
     ...Object.entries(launch.remoteMcpServers ?? {}).map(([name, server]) => [name, { ...server, tools: ['*'] }]),
   ]) as Record<string, MCPServerConfig>;
 }
+
+const RESEARCH_REQUESTS: ReadonlySet<string> = new Set(['read', 'write', 'url', 'custom-tool']);
 
 /** Persistent SDK adapter. Shared Waystation services own history, teams, schedules, outputs and guards. */
 export class CopilotRunner implements ManagedRunner {
@@ -78,6 +83,13 @@ export class CopilotRunner implements ManagedRunner {
     await this.session?.abort();
     if (!this.stopped) this.event('system', 'Turn interrupted from Waystation');
   }
+  async setModel(model: string): Promise<void> {
+    await this.ready;
+    if (this.stopped || !this.session) throw new Error('Copilot has stopped.');
+    await this.session.setModel(model);
+    this.selectedModel = model;
+    this.event('system', `Model switched to ${model}`);
+  }
   setIntercepting(on: boolean): void { this.intercepting = on; this.publish(); }
   async stop(): Promise<void> {
     if (this.stopped) return;
@@ -100,9 +112,14 @@ export class CopilotRunner implements ManagedRunner {
       model: this.launch.model, workingDirectory: this.launch.cwd, streaming: true,
       systemMessage: { mode: 'append', content: waystationInstructions(this.launch) },
       mcpServers: copilotMcpServers(this.launch),
+      ...(this.launch.research ? { tools: copilotHostTools(this.launch.research.tools) } : {}),
       hooks: { onPreToolUse: async input => {
         if (this.launch.toolPolicy === 'chat-only') return { permissionDecision: 'deny', permissionDecisionReason: 'Tools are disabled for this conversation-only agent.' };
         const args = input.toolArgs && typeof input.toolArgs === 'object' ? input.toolArgs as Record<string, unknown> : {};
+        // Input that is not an object cannot be checked.
+        if (this.launch.toolPolicy === 'research' && input.toolArgs && typeof input.toolArgs !== 'object') return { permissionDecision: 'deny', permissionDecisionReason: 'That call could not be checked.' };
+        const beyondResearch = this.launch.toolPolicy === 'research' ? await researchDenial(input.toolName, args, this.launch.cwd, this.launch.research) : undefined;
+        if (beyondResearch) return { permissionDecision: 'deny', permissionDecisionReason: beyondResearch };
         const filePath = args.path ?? args.file_path ?? args.fileName;
         const reason = this.launch.writeRoot && /^(create|edit|write|insert|replace)/i.test(input.toolName)
           ? writeViolation('Write', { file_path: filePath }, this.launch.writeRoot) : undefined;
@@ -116,6 +133,8 @@ export class CopilotRunner implements ManagedRunner {
       } },
       onPermissionRequest: async request => {
         if (this.launch.toolPolicy === 'chat-only') return { kind: 'reject', feedback: 'Tools are disabled for this conversation-only agent.' };
+        // The pre-tool check refuses these already. This holds even if that check does not run.
+        if (this.launch.toolPolicy === 'research' && !RESEARCH_REQUESTS.has(request.kind)) return { kind: 'reject', feedback: 'That is not available to a research agent.' };
         // Enterprise-required human review is never bypassed by the launch's Intercept setting.
         if (request.managedApprovalRequired) {
           const decision = await this.decide(`Copilot ${request.kind}`, request as unknown as Record<string, unknown>);
@@ -163,7 +182,7 @@ export class CopilotRunner implements ManagedRunner {
   }
   private onEvent(event: SessionEvent): void {
     if (this.stopped) return;
-    if (event.type === 'assistant.message') this.event('assistant', summarize(event.data.content));
+    if (event.type === 'assistant.message') this.event('assistant', summarizeBlock(event.data.content, REPLY_MAX));
     if (event.type === 'tool.execution_start') this.event('tool_call', describeToolInput(event.data.toolName, event.data.arguments ?? {}), {
       id: event.data.toolCallId, name: event.data.toolName,
       command: event.data.arguments && typeof event.data.arguments === 'object' && !Array.isArray(event.data.arguments) && typeof event.data.arguments.command === 'string' ? event.data.arguments.command : undefined });

@@ -16,8 +16,9 @@ export function attentionForHook(input: Readonly<Record<string, unknown>>): Atte
     case 'PostToolUse':
       return 'working';
     case 'Notification':
-      // permission_prompt and idle_prompt both wait on the operator; a plain sign-in confirmation does not.
-      return input.notification_type === 'auth_success' ? undefined : 'needs-you';
+      // A sign-in confirmation says nothing, and an idle prompt only repeats that the turn is over.
+      if (input.notification_type === 'auth_success') return undefined;
+      return input.notification_type === 'idle_prompt' ? 'ready' : 'needs-you';
     case 'Stop':
       return 'ready';
     case 'SessionEnd':

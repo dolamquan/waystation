@@ -29,6 +29,18 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: Agent_Inspection/package-lock.json
+      # The runner's default TEMP is an 8.3 short path (C:\Users\RUNNER~1\...), while git and
+      # realpath return the long form, which breaks path comparisons in the worktree tests.
+      - name: Use a long-form temp directory
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      # The notebook runtime tests execute cells in a real Jupyter kernel.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Jupyter kernel
+        run: python -m pip install --disable-pip-version-check jupyter_client ipykernel
       - run: npm ci
       - run: npm run typecheck
       - run: npm test

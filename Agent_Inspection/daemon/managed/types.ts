@@ -18,6 +18,24 @@ export interface RemoteMcpServer {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
+/** A tool that runs inside Waystation (see libraryTools.ts). */
+export interface HostTool {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: Readonly<Record<string, { readonly type: 'string' | 'number'; readonly description: string; readonly isOptional?: boolean }>>;
+  /** What the agent reads. A thrown error's message is shown to it too. */
+  readonly run: (args: Record<string, unknown>) => Promise<string>;
+}
+
+/** What a research agent gets on top of its project folder. */
+export interface ResearchAccess {
+  readonly tools: readonly HostTool[];
+  /** Where the project's notes folder leads when the notes are kept in a vault. Asked at each call: it can change. */
+  readonly notesRoot: () => string | undefined;
+  /** Whether the operator lets the current question use the web. Asked at each call. */
+  readonly mayUseWeb: () => boolean;
+}
+
 export interface ManagedLaunch {
   readonly vendor: ManagedVendor;
   readonly cwd: string;
@@ -31,8 +49,13 @@ export interface ManagedLaunch {
   readonly fork?: boolean;
   readonly appendSystemPrompt?: string;
   readonly intercept?: boolean;
-  /** Architecture agents: enforce conversation only, or require operator review for every tool. */
-  readonly toolPolicy?: 'chat-only' | 'review-tools';
+  /**
+   * Architecture agents: enforce conversation only, or require operator review for every tool.
+   * Research agents: no shell or MCP, read the project folder, write notes (see researchGuard.ts).
+   */
+  readonly toolPolicy?: 'chat-only' | 'review-tools' | 'research';
+  /** With the research policy only. Never saved with a session: the Research tab gives it again. */
+  readonly research?: ResearchAccess;
   /** Model override, e.g. "claude-sonnet-5-5" or a Codex model name. */
   readonly model?: string;
   /** Extra stdio MCP servers (the team bridge, library MCP servers, the notify bridge). */
@@ -58,6 +81,8 @@ export interface ManagedHost {
   readonly onAgent: (agent: Agent) => void;
   readonly onEvent: (event: AgentEvent) => void;
   readonly onExit: (agentId: string) => void;
+  /** Review gate: a deny reason when this shell command (git commit/push) must wait for the operator's review. */
+  readonly reviewGate?: (agentId: string, command: string) => Promise<string | undefined>;
   /** The signal aborts when the SDK abandons the permission request (interrupt/stop). */
   readonly requestDecision: (
     item: Omit<PendingInterception, 'id' | 'createdAt'>,
@@ -76,5 +101,7 @@ export interface ManagedRunner {
   send(text: string): Promise<void>;
   interrupt(): Promise<void>;
   setIntercepting(on: boolean): void;
+  /** Uses another model from the next message, keeping the conversation. Absent when only a restart can do that. */
+  setModel?(model: string): Promise<void>;
   stop(): Promise<void>;
 }

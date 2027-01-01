@@ -67,7 +67,7 @@ function UnwireButton({ label, onClick }: { readonly label: string; readonly onC
 /** Shown until something is connected: pick agents and teams on the canvas, or launch a new agent for this orchestrator. */
 function EmptyWiring({ connecting, onConnect, onSpawn }: { readonly connecting: boolean; readonly onConnect: () => void; readonly onSpawn: () => void }) {
   return <div className="orch-blank">
-    <span className="orch-blank-mark" aria-hidden="true"><Icon name="planet" size={26} /></span>
+    <span className="orch-blank-mark" aria-hidden="true"><Icon name="network" size={26} /></span>
     <span className="orch-eyebrow">{connecting ? 'Connecting' : 'Standby'}</span>
     <strong>No crew aboard yet</strong>
     <p>{connecting ? 'Click agent tiles or team labels on the canvas. Each one you pick joins this orchestrator.'

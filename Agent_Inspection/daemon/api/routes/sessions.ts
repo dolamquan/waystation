@@ -1,4 +1,5 @@
 import type { Tower } from '../../tower.ts';
+import { RECENT_SESSION_LIMIT } from '../../sessions/history.ts';
 import { r, type Route } from './route.ts';
 
 export function sessionRoutes(tower: Tower): Route[] {
@@ -6,7 +7,7 @@ export function sessionRoutes(tower: Tower): Route[] {
   return [
     r('GET', '/api/sessions', ({ req }) => {
       const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
-      return { sessions: tower.history.list(tower.registry.list(), query.get('q') ?? '', query.get('project') ?? '', query.get('state') ?? '') };
+      return { sessions: tower.history.list(tower.registry.list(), query.get('q') ?? '', query.get('project') ?? '', query.get('state') ?? '', RECENT_SESSION_LIMIT) };
     }),
     r('POST', '/api/sessions/:id/resume', async ({ params }) => ({ ok: true, agent: await tower.resumeSession(params[0]) })),
     r('GET', '/api/agents/:id/queue', ({ params }) => ({ messages: tower.messageQueue.list(params[0]) })),

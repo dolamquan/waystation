@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ContextDocs, INLINE_LIMIT_BYTES, MAX_DOC_BYTES } from '../daemon/library/contextDocs.ts';
+import { CODEX_INLINE_LIMIT_BYTES, ContextDocs, INLINE_LIMIT_BYTES, MAX_DOC_BYTES } from '../daemon/library/contextDocs.ts';
 import type { LibraryDeps } from '../daemon/library/deps.ts';
 import { SecretStore } from '../daemon/library/secretStore.ts';
 import { LibraryInputError } from '../daemon/library/types.ts';
@@ -154,6 +154,9 @@ describe('ContextDocs.contribute', () => {
 
   it('lists paths and asks the agent to Read them when content exceeds the inline limit', () => {
     const big = h.docs.create({ title: 'Big', content: 'y'.repeat(INLINE_LIMIT_BYTES) });
+    const medium = h.docs.create({ title: 'Medium', content: 'z'.repeat(CODEX_INLINE_LIMIT_BYTES + 1) });
+    expect(h.docs.contribute({ docIds: [medium.id] }, launch).appendSystemPrompt).toContain('zzz');
+    expect(h.docs.contribute({ docIds: [medium.id] }, { ...launch, vendor: 'codex' }).appendSystemPrompt).not.toContain('zzz');
     const small = h.docs.create({ title: 'Small', content: 'tiny-marker' });
     const prompt = h.docs.contribute({ docIds: [big.id, small.id] }, launch).appendSystemPrompt ?? '';
     expect(prompt).toContain('## Required reading');
@@ -225,6 +228,16 @@ describe('doc routes', () => {
     expect(tower.registry.recentEvents(agentId).some((e) => e.summary === 'Context doc sent: Runbook')).toBe(true);
     expect(tower.store.auditLog().some((a) => a.action === 'doc_send' && a.target === agentId)).toBe(true);
     instruct.mockRestore();
+  });
+
+  it('saves an agent\'s own instructions without its docs, so resuming does not add the docs twice', () => {
+    const doc = tower.library.docs.create({ title: 'Once', content: 'DOC-TEXT' });
+    const managed = (tower as unknown as { managed: { launch: (launch: ManagedLaunch) => unknown } }).managed;
+    const launched = vi.spyOn(managed, 'launch').mockImplementation(() => ({ snapshot: () => makeAgent({ id: 'managed:once' }) }));
+    tower.launch({ vendor: 'claude', cwd: tempDir('docs-cwd-'), prompt: 'go', appendSystemPrompt: 'My role', loadout: { docIds: [doc.id] } });
+    expect(launched.mock.calls[0][0].appendSystemPrompt).toContain('DOC-TEXT');
+    expect(tower.history.get('managed:once')).toMatchObject({ launch: { appendSystemPrompt: 'My role' }, loadout: { docIds: [doc.id] } });
+    launched.mockRestore();
   });
 
   it('refuses unknown agents, observe-only agents, missing and unknown docs', async () => {

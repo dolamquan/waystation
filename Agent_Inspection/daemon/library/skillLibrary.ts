@@ -6,6 +6,7 @@ import {
 } from '../actions/skills.ts';
 import type { ManagedLaunch } from '../managed/types.ts';
 import type { LibraryDeps } from './deps.ts';
+import { forgetScope } from './scopes.ts';
 import {
   LibraryInputError, type LaunchLoadout, type LibrarySkill, type LibrarySkillDetail, type LoadoutContribution,
   type LoadoutProvider, type SkillInput,
@@ -195,6 +196,7 @@ export class SkillLibrary implements LoadoutProvider {
     const skill = this.findEditable(id);
     rmSync(skill.dir, { recursive: true, force: true });
     invalidateSkillCache();
+    forgetScope(this.deps.store, 'skill', skill.id);
     this.deps.audit('skill_delete', basename(skill.dir), { id: skill.id });
   }
 

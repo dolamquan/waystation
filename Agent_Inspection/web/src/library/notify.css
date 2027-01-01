@@ -1,7 +1,6 @@
 /* Notifications panel (Library → Notifications). Builds on ops.css rows and lists. */
 .notify-view { gap: 28px; }
 .notify-entry { align-items: flex-start; }
-.notify-unread { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .notify-mark { flex: none; display: inline-flex; padding-top: 2px; color: var(--muted); }
 .notify-success .notify-mark { color: var(--ok); }
 .notify-warning .notify-mark { color: var(--warn); }

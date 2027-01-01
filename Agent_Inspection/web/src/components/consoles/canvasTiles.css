@@ -52,3 +52,8 @@
 /* While a tile or the canvas is being dragged, frames must not swallow the pointer (the drag would stall over a page). */
 body.canvas-dragging iframe { pointer-events: none; }
 body.canvas-dragging .browser-page { pointer-events: none; }
+
+/* The same chooser in a dialog, opened from Tiles or Focus. */
+.modal.new-tile-modal { width: min(620px, 100%); }
+.new-tile-modal .tile-chooser { padding: 0; margin-bottom: 14px; }
+.new-tile-canvas { padding: 0; border: 0; background: none; color: var(--console-text); font: inherit; text-decoration: underline; cursor: pointer; }

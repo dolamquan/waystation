@@ -17,7 +17,7 @@ export function ProviderConnections() {
   return <section className="ops-section workspace-panel" aria-labelledby={`${uid}-title`}>
     <div className="section-heading"><div><h2 id={`${uid}-title`}>Connected agent providers</h2><p>Gemini CLI, OpenCode, Qwen Code and Goose are detected when installed or configured. Local Zed agents are imported automatically. Refreshes every ten seconds.</p></div></div>
     <ul className="ops-list setup-list">{providers.map(provider => <li className="ops-row" key={provider.id}>
-      <span className="prereq-mark"><Icon name="terminal" size={20} /></span>
+      <span className="prereq-mark"><Icon name="terminal" size={16} /></span>
       <div className="ops-row-main"><strong>{provider.label}</strong><small>{provider.adapter === 'acp' ? provider.detail : 'Built-in integration'}</small></div>
       <span className="status-pill">{provider.available === false ? 'Unavailable' : provider.adapter === 'acp' ? 'ACP' : 'Built in'}</span>
     </li>)}</ul>

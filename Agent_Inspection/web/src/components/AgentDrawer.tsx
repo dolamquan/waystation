@@ -26,7 +26,8 @@ interface AgentDrawerProps {
   readonly agent: Agent;
   readonly agents?: readonly Agent[];
   readonly hooksInstalled: boolean;
-  readonly lastEvent?: AgentEvent;
+  /** Events streamed since the last render, for every agent; the drawer keeps its own agent's. */
+  readonly eventBatch?: readonly AgentEvent[];
   readonly now: number;
   readonly onClose: () => void;
   readonly onSelect: (id: string) => void;
@@ -35,6 +36,8 @@ interface AgentDrawerProps {
   readonly pending?: readonly PendingInterception[];
   /** Changes each time the operator asks to see this agent's results: the drawer opens on Preview. */
   readonly previewRequest?: number;
+  /** Opens this agent in the Review workspace. */
+  readonly onOpenReview?: (agentId: string) => void;
 }
 
 type Tab = 'chat' | 'preview' | 'controls' | 'activity' | 'outputs' | 'details';
@@ -48,7 +51,7 @@ const TAB_LABEL: Readonly<Record<Tab, string>> = {
   chat: 'Chat', preview: 'Preview', controls: 'Controls', activity: 'Activity', outputs: 'Review', details: 'Details',
 };
 
-export function AgentDrawer({ agent, agents = [], hooksInstalled, lastEvent, now, onClose, onSelect, notify, pending = [], previewRequest }: AgentDrawerProps) {
+export function AgentDrawer({ agent, agents = [], hooksInstalled, eventBatch, now, onClose, onSelect, notify, pending = [], previewRequest, onOpenReview }: AgentDrawerProps) {
   const cliMissing = cliUnavailableReason(useToolAvailability(), agent.vendor);
   const uid = useId();
   const scrollArea = useRef<HTMLDivElement>(null);
@@ -99,8 +102,9 @@ export function AgentDrawer({ agent, agents = [], hooksInstalled, lastEvent, now
   }, [agent.id, refresh]);
 
   useEffect(() => {
-    if (lastEvent?.agentId === agent.id) setEvents(previous => mergeActivity(previous, [numbered(lastEvent)]));
-  }, [lastEvent, agent.id]);
+    const own = eventBatch?.filter(event => event.agentId === agent.id) ?? [];
+    if (own.length > 0) setEvents(previous => mergeActivity(previous, own.map(numbered)));
+  }, [eventBatch, agent.id]);
 
   const run = async (action: string, fn: () => Promise<unknown>, ok: string) => {
     if (busy) return false;
@@ -271,7 +275,7 @@ export function AgentDrawer({ agent, agents = [], hooksInstalled, lastEvent, now
             onNative={runNative}
             onOpenCli={canOpenInCli ? confirmCli : undefined} />}
             {!agent.observation && <MessageQueuePanel agent={agent} />}
-            {!canMessage && <div className="chat-readonly"><Icon name="info" size={17} /><p>{ended ? agent.observation ? 'This detected process has ended. Reopen the agent in its original app.' : 'This session has ended. Start a follow-up from Controls to continue.' : agent.inTerminal ? `Send messages in your ${cliName} terminal. You can follow the conversation here.` : agent.tier === 'B' && !hooksInstalled ? 'Install hooks from the top bar to send messages to this Claude Code session.' : 'To send a message, use the app where you started this session.'}</p></div>}
+            {!canMessage && <div className="chat-readonly"><Icon name="info" size={17} /><p>{ended ? agent.observation ? 'This detected process has ended. Reopen the agent in its original app.' : 'This session has ended. Start a follow-up from Controls to continue.' : agent.inTerminal ? `Send messages in your ${cliName} terminal. You can follow the conversation here.` : agent.tier === 'B' && !hooksInstalled ? 'Install hooks from the Waystation menu to send messages to this Claude Code session.' : 'To send a message, use the app where you started this session.'}</p></div>}
           </div>
         </section>
         {tab === 'controls' && <div className="detail-overview">
@@ -281,13 +285,13 @@ export function AgentDrawer({ agent, agents = [], hooksInstalled, lastEvent, now
           <AgentManage agent={agent} notify={notify} />
           {agent.inTerminal && <div className="detail-access-note"><Icon name="terminal" size={18} /><div><strong>Open in your terminal</strong><p>Work with it there in {cliName}. When you close that terminal, it comes back here and waits for instructions. Only Stop ends it.</p></div></div>}
 
-          {!canMessage && !ended && <div className="detail-access-note"><Icon name="info" size={18} /><div><strong>{agent.tier === 'B' && !hooksInstalled ? 'Connect this Claude Code session' : 'This session runs outside Waystation'}</strong><p>{agent.tier === 'B' && !hooksInstalled ? 'Install hooks from the top bar to send messages and review tool calls.' : agent.observation ? 'Process visibility only. Messages, tool approvals, model usage and team tasks need a provider integration. Use the original app to work with this agent.' : 'You can follow its activity here. To send a message, use the app where you started it.'}</p><button onClick={() => setTab('activity')}>View activity<Icon name="arrow" size={13} /></button></div></div>}
+          {!canMessage && !ended && <div className="detail-access-note"><Icon name="info" size={18} /><div><strong>{agent.tier === 'B' && !hooksInstalled ? 'Connect this Claude Code session' : 'This session runs outside Waystation'}</strong><p>{agent.tier === 'B' && !hooksInstalled ? 'Install hooks from the Waystation menu to send messages and review tool calls.' : agent.observation ? 'Process visibility only. Messages, tool approvals, model usage and team tasks need a provider integration. Use the original app to work with this agent.' : 'You can follow its activity here. To send a message, use the app where you started it.'}</p><button onClick={() => setTab('activity')}>View activity<Icon name="arrow" size={13} /></button></div></div>}
 
           {(canOpenInCli || agent.cwd || canMessage) && <div className="detail-action-list">
             {canOpenInCli && <button className="detail-action" onClick={confirmCli} disabled={!!busy || !!cliMissing}><span className="detail-action-icon"><Icon name="terminal" size={19} /></span><span><strong>{busy === 'cli' ? 'Opening…' : handsOff ? `Continue in ${cliName}` : `Open in ${cliName}`}</strong><small>{cliMissing ?? (handsOff ? `Move this session into the real ${cliName} CLI, with /usage, /model and everything else.` : `Open this conversation in the real ${cliName} CLI, as a copy. This session keeps running.`)}</small></span><Icon name="chevronRight" size={16} /></button>}
             {agent.cwd && <button className={`detail-action ${composer === 'followup' ? 'detail-action-selected' : ''}`} onClick={() => openComposer('followup')} aria-expanded={composer === 'followup'} disabled={!!busy}><span className="detail-action-icon"><Icon name="plus" size={19} /></span><span><strong>Start a follow-up</strong><small>Create another agent for a new task in this project.</small></span><Icon name="chevronRight" size={16} /></button>}
-            {agent.cwd && <button className={`detail-action ${composer === 'skills' ? 'detail-action-selected' : ''}`} onClick={() => openComposer('skills')} aria-expanded={composer === 'skills'} disabled={!!busy}><span className="detail-action-icon"><Icon name="book" size={19} /></span><span><strong>Project skills</strong><small>Add reusable instructions for Claude agents.</small></span><Icon name="chevronRight" size={16} /></button>}
-            {canMessage && <button className={`detail-action ${composer === 'docs' ? 'detail-action-selected' : ''}`} onClick={() => openComposer('docs')} aria-expanded={composer === 'docs'} disabled={!!busy}><span className="detail-action-icon"><Icon name="list" size={19} /></span><span><strong>Send a context doc</strong><small>Give this agent a Library .md file to read before it continues.</small></span><Icon name="chevronRight" size={16} /></button>}
+            {agent.cwd && <button className={`detail-action ${composer === 'skills' ? 'detail-action-selected' : ''}`} onClick={() => openComposer('skills')} aria-expanded={composer === 'skills'} disabled={!!busy}><span className="detail-action-icon"><Icon name="skill" size={19} /></span><span><strong>Project skills</strong><small>Add reusable instructions for Claude agents.</small></span><Icon name="chevronRight" size={16} /></button>}
+            {canMessage && <button className={`detail-action ${composer === 'docs' ? 'detail-action-selected' : ''}`} onClick={() => openComposer('docs')} aria-expanded={composer === 'docs'} disabled={!!busy}><span className="detail-action-icon"><Icon name="file" size={19} /></span><span><strong>Send a context doc</strong><small>Give this agent a Library .md file to read before it continues.</small></span><Icon name="chevronRight" size={16} /></button>}
           </div>}
 
           {composer === 'followup' && <form className="detail-followup" onSubmit={e => {
@@ -323,7 +327,7 @@ export function AgentDrawer({ agent, agents = [], hooksInstalled, lastEvent, now
         </section>}
 
         {tab === 'preview' && <AgentPreview agent={agent} notify={notify} onReview={() => setTab('outputs')} />}
-        {tab === 'outputs' && <AgentOutputs agent={agent} now={now} />}
+        {tab === 'outputs' && <AgentOutputs agent={agent} now={now} onOpenReview={onOpenReview} />}
 
         {tab === 'details' && <section className="detail-information">
           <div className="detail-section-heading"><div><h3>About this session</h3><p>Where it’s running and what Waystation can do.</p></div></div>

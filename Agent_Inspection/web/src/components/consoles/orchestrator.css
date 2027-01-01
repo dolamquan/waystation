@@ -90,7 +90,7 @@
 .canvas-dock .canvas-dock-on { background: var(--console-line); border-color: var(--console-accent); }
 
 /* Waystation voice: mono uppercase eyebrows, lavender accent, squared 6-10px corners (as the chooser and the app's buttons). */
-.orch-eyebrow { font: 600 10px/1.5 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--console-muted); }
+.orch-eyebrow { font: 600 12px/1.5 var(--font); color: var(--console-muted); }
 
 /* Header: what is connected, then Launch and Connect. */
 .orch-head { display: flex; align-items: center; gap: 6px; margin: 0 -12px; padding: 0 12px 10px; border-bottom: 1px solid var(--console-line); }
@@ -137,7 +137,7 @@
 .orch-pick.orch-pick-on { border-style: solid; border-color: var(--orch-tone); box-shadow: inset 0 0 0 1px var(--orch-tone); background: color-mix(in srgb, var(--orch-tone) 10%, transparent); }
 .orch-pick-badge, .orch-pick-team {
   display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: 4px 9px; border-radius: 6px; font: 600 10px/1.4 var(--mono); letter-spacing: 0.1em; text-transform: uppercase;
+  padding: 4px 9px; border-radius: 6px; font: 600 12px/1.4 var(--font);
   color: var(--console-text); background: var(--deep); border: 1px solid color-mix(in srgb, var(--orch-tone) 60%, transparent); box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow-ink) 53%, transparent);
 }
 .orch-pick-badge svg, .orch-pick-team svg { color: var(--orch-tone); }

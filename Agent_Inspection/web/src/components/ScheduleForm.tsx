@@ -4,6 +4,7 @@ import { CopilotAccountPanel } from './CopilotAccountPanel.tsx';
 import { useEffect, useId, useState } from 'react';
 import { api, type NewSchedule, type ScheduleView } from '../api.ts';
 import { loadoutApi, type LaunchLoadout, type NotifyChannelView } from '../library/loadoutApi.ts';
+import { useScopedDefaults } from '../library/useScopedDefaults.ts';
 import type { ResourceKind, ScheduleNotifyWhen } from '../../../daemon/library/types.ts';
 import type { Vendor } from '../models.ts';
 import { Icon } from './Icon.tsx';
@@ -62,6 +63,8 @@ export function ScheduleForm({ defaultCwd, schedule, onDone, notify }: ScheduleF
   const [resources, setResources] = useState<readonly DraftResource[]>(schedule?.resources ?? []);
   const [uploads, setUploads] = useState<readonly File[]>([]);
   const [loadout, setLoadout] = useState<LaunchLoadout>(schedule?.launch.loadout ?? {});
+  // A saved schedule keeps the selection it was saved with.
+  const scoped = useScopedDefaults(cwd, setLoadout, !schedule);
   const [channelIds, setChannelIds] = useState<readonly string[]>(schedule?.notify?.channelIds ?? []);
   const [when, setWhen] = useState<ScheduleNotifyWhen>(schedule?.notify?.when ?? 'always');
   const [stopWhenDone, setStopWhenDone] = useState(schedule?.stopWhenDone ?? true);
@@ -70,12 +73,12 @@ export function ScheduleForm({ defaultCwd, schedule, onDone, notify }: ScheduleF
 
   const toggleDay = (day: number) => setDays((current) => (current.includes(day) ? current.filter((d) => d !== day) : [...current, day]));
 
-  const body = (): NewSchedule => ({
+  const body = (carried: LaunchLoadout): NewSchedule => ({
     label: label.trim(), time, days, enabled: schedule?.enabled ?? true,
     launch: {
       vendor, cwd: cwd.trim(), prompt, name: schedule?.launch.name ?? label.trim(), model: model || undefined,
       appendSystemPrompt: schedule?.launch.appendSystemPrompt, intercept: schedule?.launch.intercept,
-      loadout: Object.keys(loadout).length ? loadout : undefined,
+      loadout: Object.keys(carried).length ? carried : undefined,
     },
     resources, notify: { channelIds, when }, stopWhenDone, maxMinutes,
   });
@@ -90,7 +93,8 @@ export function ScheduleForm({ defaultCwd, schedule, onDone, notify }: ScheduleF
     e.preventDefault();
     setBusy(true);
     try {
-      const saved = schedule ? await api.updateSchedule(schedule.id, body()) : await api.createSchedule(body());
+      const input = body((await scoped.settle())(loadout));
+      const saved = schedule ? await api.updateSchedule(schedule.id, input) : await api.createSchedule(input);
       await uploadAll(saved.schedule.id);
       notify(schedule ? `Saved ${label.trim()}` : `Scheduled ${label.trim()}`);
       onDone();

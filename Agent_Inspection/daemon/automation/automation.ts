@@ -14,9 +14,11 @@ import { ArchitectureStore } from '../architecture/store.ts';
 import { SketchStore } from '../sketch/sketchStore.ts';
 import { sketchForAgents, planningBrief, SKETCH_LIBRARY } from '../../shared/sketch.ts';
 import { WAYSTATION_TOOLS } from './tools.ts';
+import type { AgentInvoker } from './agentInvoke.ts';
 import type { Agent } from '../domain/types.ts';
 import type { ConsoleInfo } from '../pty/types.ts';
 import type { BrainConnection } from '../../shared/agentBrains.ts';
+import type { ToolManifestEntry } from '../../shared/agentRuns.ts';
 
 export const AUTOMATION_SCRIPT = fileURLToPath(new URL('./waystation-mcp.mjs', import.meta.url));
 export const AUTOMATION_TOKEN_ENV = 'WAYSTATION_MCP_TOKEN';
@@ -34,13 +36,21 @@ export class WaystationAutomation extends EventEmitter {
   private readonly tokens = new AgentTokens();
   private readonly scopes = new Map<string, string>();
   private readonly runScopes = new Map<string, string>();
-  runResources?: { callResource: (runId: string, actorId: string, name: string, args: Record<string, unknown>) => Promise<unknown> };
+  runResources?: { callResource: (runId: string, actorId: string, name: string, args: Record<string, unknown>) => Promise<unknown>; toolManifest: (runId: string) => readonly ToolManifestEntry[] };
   capabilityMetadata?: (project: string) => unknown[];
+  /** Hands work to deployed Architecture agents (list_agents, run_agent, get_agent_run). */
+  agentInvoker?: AgentInvoker;
+  /** Obsidian vault tools and submit_review_findings; returns undefined for tool names it does not own. */
+  extraTools?: (name: string, args: Record<string, unknown>, grant: AutomationGrant) => Promise<unknown> | undefined;
 
-  constructor(private readonly store: TowerStore) { super(); this.canvas = new CanvasStore(store); this.architectures = new ArchitectureStore(store); this.sketches = new SketchStore(store); }
+  constructor(private readonly store: TowerStore) { super(); this.canvas = new CanvasStore(store); this.architectures = new ArchitectureStore(store); this.sketches = new SketchStore(store, (change) => this.emit('sketch', change)); }
   setEndpoint(endpoint: string): void { this.endpoint = endpoint; this.canvas.origin = endpoint; }
+  /** Restrained agents get no automatic bridge; a caller that needs it (the workflow architect) uses attachBridge. */
   attachDefaults(launch: ManagedLaunch): ManagedLaunch {
-    if (launch.toolPolicy) return launch;
+    return launch.toolPolicy ? launch : this.attachBridge(launch);
+  }
+  /** Adds the project-scoped Waystation MCP bridge. The launch's tool policy still governs every call. */
+  attachBridge(launch: ManagedLaunch): ManagedLaunch {
     if (!this.endpoint) return launch;
     const existing = launch.mcpServers?.waystation;
     if (existing && !existing.args.includes(AUTOMATION_SCRIPT) || launch.remoteMcpServers?.waystation) throw new LibraryInputError('The MCP name "waystation" is reserved for the application bridge. Rename your custom server.');
@@ -57,7 +67,17 @@ export class WaystationAutomation extends EventEmitter {
     const token = this.tokens.issue(launch.agentId, launch.name, []); this.scopes.set(launch.agentId, launch.cwd); this.runScopes.set(launch.agentId, runId);
     return { ...launch, mcpServers: { agent_resources: { command: process.execPath, args: [AUTOMATION_SCRIPT], env: { WAYSTATION_MCP_URL: this.endpoint, WAYSTATION_MCP_CWD: launch.cwd }, inheritEnv: [AUTOMATION_TOKEN_ENV] } }, env: { ...launch.env, [AUTOMATION_TOKEN_ENV]: token } };
   }
-  toolsFor(grant: AutomationGrant) { return WAYSTATION_TOOLS.filter(t => grant.resourcesRunId ? ['call_agent_tool', 'get_agent_memory', 'put_agent_memory'].includes(t.name) : !['call_agent_tool', 'get_agent_memory', 'put_agent_memory'].includes(t.name)); }
+  /**
+   * A managed agent run sees exactly its attached tools, each with its real name, description and input schema
+   * (served from the run's tool manifest). Other grants see the Waystation canvas and workflow tools.
+   */
+  toolsFor(grant: AutomationGrant): readonly { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, boolean> }[] {
+    if (grant.resourcesRunId) {
+      try { return (this.runResources?.toolManifest(grant.resourcesRunId) ?? []).map(e => ({ name: e.name, description: e.description, inputSchema: e.parameters, annotations: { readOnlyHint: e.readOnly, destructiveHint: !e.readOnly, openWorldHint: e.source === 'mcp' || e.source === 'tool' } })); }
+      catch { return []; }
+    }
+    return WAYSTATION_TOOLS.filter(t => !['call_agent_tool', 'get_agent_memory', 'put_agent_memory'].includes(t.name));
+  }
   revoke(agentId: string): void { this.tokens.revoke(agentId); this.scopes.delete(agentId); this.runScopes.delete(agentId); }
   authenticate(token: string | undefined): AutomationGrant {
     if (tokensMatch(token, this.token)) return { agentId: 'external' };
@@ -75,9 +95,14 @@ export class WaystationAutomation extends EventEmitter {
     return { navigation: 'requested' };
   }
   async call(name: unknown, raw: unknown, grant: AutomationGrant, host: { agents: () => readonly Agent[]; consoles: () => readonly ConsoleInfo[] }): Promise<unknown> {
-    const spec = this.toolsFor(grant).find(tool => tool.name === name);
-    if (!spec) throw new LibraryInputError(`Unknown Waystation tool: ${String(name)}`);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new LibraryInputError('Tool arguments must be an object.');
+    if (grant.resourcesRunId) {
+      // Attached tools are validated against their own schemas by the run's tool gateway.
+      if (!this.runResources) throw new LibraryInputError('Agent resource runtime is unavailable.');
+      return this.runResources.callResource(grant.resourcesRunId, grant.agentId, String(name), raw as Record<string, unknown>);
+    }
+    const spec = WAYSTATION_TOOLS.find(tool => tool.name === name && !['call_agent_tool', 'get_agent_memory', 'put_agent_memory'].includes(tool.name));
+    if (!spec) throw new LibraryInputError(`Unknown Waystation tool: ${String(name)}`);
     const args = raw as Record<string, unknown>;
     if (Object.keys(args).some(key => !Object.hasOwn(spec.inputSchema.properties, key))) throw new LibraryInputError('Unknown tool argument.');
     for (const required of spec.inputSchema.required) if (args[required] === undefined) throw new LibraryInputError(`Missing argument: ${required}`);
@@ -85,11 +110,10 @@ export class WaystationAutomation extends EventEmitter {
       const prop = spec.inputSchema.properties[key as keyof typeof spec.inputSchema.properties] as { type?: string };
       if (prop.type && (prop.type === 'array' ? !Array.isArray(value) : typeof value !== prop.type)) throw new LibraryInputError(`Invalid argument: ${key}`);
     }
+    // Vault and review tools are not canvas tools: they act on the operator's notes or the calling agent's own review.
+    const handled = this.extraTools?.(String(name), args, grant);
+    if (handled) return handled;
     const { root, key } = this.project(args, grant);
-    if (grant.resourcesRunId) {
-      if (!this.runResources) throw new LibraryInputError('Agent resource runtime is unavailable.');
-      return this.runResources.callResource(grant.resourcesRunId, grant.agentId, String(name), args);
-    }
     const tiles = this.canvas.list().filter(tile => tile.project === key);
     const requireTile = () => {
       const tile = this.canvas.require(args.id);
@@ -97,7 +121,11 @@ export class WaystationAutomation extends EventEmitter {
       return tile;
     };
     const metadata = (tile: typeof tiles[number]) => { const { content: _, ...rest } = tile; return rest; };
+    const invoker = (): AgentInvoker => { if (!this.agentInvoker) throw new LibraryInputError('Deployed agents are unavailable.'); return this.agentInvoker; };
     switch (name) {
+      case 'list_agents': return invoker().list(root);
+      case 'run_agent': return invoker().run(root, args.agent, args.task, args.waitSeconds);
+      case 'get_agent_run': return invoker().status(root, args.runId, args.waitSeconds);
       case 'list_architectures': return { workflows: this.architectures.list().filter(doc => folder(doc.project)?.key === key).map(({ id, title, revision }) => ({ id, title, revision })) };
       case 'get_architecture': return { ...this.architectures.requireProject(args.id, root), capabilities: this.capabilityMetadata?.(root) ?? [], connections: this.store.loadRecords<BrainConnection>('brain_connections')
         .filter(connection => folder(connection.project)?.key === key).map(({ id, label, provider, model }) => ({ id, label, provider, model })) };

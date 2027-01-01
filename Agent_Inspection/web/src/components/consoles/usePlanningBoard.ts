@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { constrainPlanning, emptyPlanning, parsePlanning, PLANNING_KEY, readPlanning, type PlanningDocument } from './planningBoard.ts';
 import { sketchApi } from './canvasApi.ts';
 import { ALL_PROJECTS } from './ProjectStrip.tsx';
+import { SKETCH_CHANGED_EVENT } from '../../useTower.ts';
 
-/** How often the board looks for sketch changes made by agents (through update_sketch). */
+/** How often the board looks for sketch changes when the live feed is quiet (a fallback; saves are announced at once). */
 const SKETCH_POLL_MS = 2000;
+/** Saves follow the last change this quickly, so another device sees a finished stroke almost at once. */
+const SAVE_DELAY_MS = 150;
 /** What the board last agreed with the daemon on: its revision and the sketch at that revision. */
 type ServerState = { readonly project: string; readonly revision: number; readonly synced: string };
 
@@ -63,7 +66,7 @@ export function usePlanningBoard(project: string, notify: (text: string, kind?: 
     if (history.unreadable !== undefined || history.conflict) { pending.current.delete(project); return; }
     pending.current.set(project, history.current);
     setSaveState('Saving…');
-    const timer = setTimeout(() => { persist(project, history.current); if (shared) void push(); }, 350);
+    const timer = setTimeout(() => { persist(project, history.current); if (shared) void push(); }, SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [project, history.current, history.unreadable, history.conflict, persist, push, shared]);
   /** Load the daemon's sketch, then follow it: agent edits appear on the board (and can be undone like any change). */
@@ -77,6 +80,8 @@ export function usePlanningBoard(project: string, notify: (text: string, kind?: 
       return { project, history: { ...h, current: doc, past: [...h.past, h.current].slice(-40), future: [] } };
     });
     const tick = async () => {
+      // Mid-save, the newer revision may be our own; the save's reply records it, and the next look sees anything else.
+      if (pushing.current.running) return;
       let snapshot;
       try { snapshot = await sketchApi.get(project); } catch { return; /* daemon unreachable: the browser copy carries on */ }
       if (stopped) return;
@@ -100,7 +105,15 @@ export function usePlanningBoard(project: string, notify: (text: string, kind?: 
     };
     void tick();
     const timer = setInterval(() => { if (!document.hidden) void tick(); }, SKETCH_POLL_MS);
-    return () => { stopped = true; clearInterval(timer); };
+    const announced = (event: Event) => {
+      const change = (event as CustomEvent<{ project?: unknown; revision?: unknown }>).detail;
+      if (change?.project !== project) return;
+      // Our own save comes back announced too; it is already known, so only a newer revision is fetched.
+      if (typeof change.revision === 'number' && server.current && change.revision <= server.current.revision) return;
+      void tick();
+    };
+    window.addEventListener(SKETCH_CHANGED_EVENT, announced);
+    return () => { stopped = true; clearInterval(timer); window.removeEventListener(SKETCH_CHANGED_EVENT, announced); };
   }, [project, shared, push, notify]);
   useEffect(() => () => {
     const doc = pending.current.get(project);

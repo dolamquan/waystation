@@ -9,7 +9,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import {
   buildContextOutput, buildPreToolUseOutput, buildStopOutput,
-  claimInbox, isIntercepting, readDaemonInfo,
+  claimInbox, isIntercepting, isReviewGated, needsReviewGate, readDaemonInfo,
 } from './hookLogic.mjs';
 
 const TOWER_HOME = process.env.AGENT_TOWER_HOME
@@ -17,6 +17,8 @@ const TOWER_HOME = process.env.AGENT_TOWER_HOME
 const EVENT_POST_TIMEOUT_MS = 400;
 // Must stay below the hook's configured `timeout` (600s). Overridable for tests.
 const DECISION_TIMEOUT_MS = Number(process.env.AGENT_TOWER_HOOK_TIMEOUT_MS) || 570_000;
+// The review gate only compares the working tree with the approved snapshot: no human wait.
+const GATE_TIMEOUT_MS = 30_000;
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -86,6 +88,19 @@ async function main() {
 
   if (event === 'PreToolUse') {
     if (!isIntercepting(TOWER_HOME, sessionId)) {
+      // Review gate: the daemon decides for every commit/push, so removing the flag file does not lift the gate.
+      // The flag only says whether to fall back to Claude Code's own prompt when the daemon cannot answer.
+      if (needsReviewGate(input)) {
+        const gated = isReviewGated(TOWER_HOME, sessionId);
+        try {
+          if (!info) throw new Error('daemon not running');
+          // Only a deny is emitted: an explicit allow would skip Claude Code's own permission rules.
+          const decision = await post(info, '/hook/gate', input, GATE_TIMEOUT_MS);
+          if (decision && decision.behavior === 'deny') emit(buildPreToolUseOutput(decision));
+        } catch {
+          if (gated) emit(buildPreToolUseOutput({ behavior: 'ask' }));
+        }
+      }
       await notify();
       return;
     }

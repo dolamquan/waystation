@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
-import { beforeAll, afterAll, describe, it, expect } from 'vitest';
+import { beforeAll, afterAll, describe, it, expect, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { tempDir } from './helpers.ts';
 import { AUTOMATION_SCRIPT, AUTOMATION_TOKEN_ENV } from '../daemon/automation/automation.ts';
@@ -146,6 +146,39 @@ describe('Waystation MCP over HTTP and stdio', () => {
       expect((await request('initialize', { protocolVersion: '2025-11-25' })).result.serverInfo.name).toBe('waystation');
       expect((await request('tools/call', { name: 'create_note', arguments: { name: 'From stdio', content: 'Created by a coding agent', reveal: false } })).result.isError).toBe(false);
     } finally { lines.close(); bridge.kill(); }
+  });
+
+  it('lets a coding agent run a deployed Architecture agent through the stdio bridge', async () => {
+    const library = tower.library;
+    const brain = library.brains.create(ROOT, { label: 'Bridge brain', provider: 'compatible', model: 'fixture-model', baseUrl: 'http://localhost:12345/v1' });
+    const doc = library.automation.architectures.create({ project: ROOT, graph: { title: 'Review flow', description: '', nodes: [{ id: 'reviewer', kind: 'agent', name: 'Bridge reviewer', description: 'Review code changes.', x: 0, y: 0,
+      runtime: { kind: 'api', policy: 'chat-only', connectionId: brain.id, maxOutputTokens: 256 } }], edges: [] } }).document;
+    library.agentPlatform.deploy(doc.id, 'reviewer', { expectedRevision: doc.revision });
+    const model = vi.spyOn(library.brains, 'run').mockResolvedValue({ kind: 'api', text: 'No issues found.', model: 'fixture-model', truncated: false, usage: { inputTokens: 5, outputTokens: 5, toolCalls: 0 } });
+    writeFileSync(join(HOME, 'mcp.json'), JSON.stringify({ url: `http://127.0.0.1:${PORT}`, token: library.automation.token }));
+    const bridge = spawn(process.execPath, [AUTOMATION_SCRIPT], { cwd: ROOT, env: { ...process.env, AGENT_TOWER_HOME: HOME } });
+    const waiting = new Map<number, (value: any) => void>();
+    const lines = createInterface({ input: bridge.stdout });
+    lines.on('line', line => { const message = JSON.parse(line); waiting.get(message.id)?.(message); waiting.delete(message.id); });
+    let id = 0;
+    const request = (method: string, params: unknown = {}) => new Promise<any>((resolve, reject) => {
+      const next = ++id;
+      const timer = setTimeout(() => { waiting.delete(next); reject(new Error('stdio MCP timed out')); }, 20_000);
+      waiting.set(next, value => { clearTimeout(timer); resolve(value); });
+      bridge.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: next, method, params })}\n`);
+    });
+    try {
+      const names = (await request('tools/list')).result.tools.map((t: { name: string }) => t.name);
+      expect(names).toEqual(expect.arrayContaining(['list_agents', 'run_agent', 'get_agent_run']));
+      const listed = (await request('tools/call', { name: 'list_agents', arguments: {} })).result.structuredContent;
+      expect(listed.agents.map((a: { agent: string }) => a.agent)).toContain('Bridge reviewer');
+      const ran = (await request('tools/call', { name: 'run_agent', arguments: { agent: 'Bridge reviewer', task: 'Review the diff', waitSeconds: 10 } })).result;
+      expect(ran.isError).toBe(false);
+      expect(ran.structuredContent).toMatchObject({ status: 'succeeded', output: 'No issues found.' });
+      const fetched = (await request('tools/call', { name: 'get_agent_run', arguments: { runId: ran.structuredContent.runId } })).result.structuredContent;
+      expect(fetched).toMatchObject({ finished: true, output: 'No issues found.' });
+      expect(library.agentRuns.get(ran.structuredContent.runId).source).toBe('mcp');
+    } finally { lines.close(); bridge.kill(); model.mockRestore(); }
   });
 
   it('persists tiles across a database restart without discarding tiles when full', () => {

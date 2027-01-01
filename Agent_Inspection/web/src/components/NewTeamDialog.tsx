@@ -4,9 +4,11 @@ import { CopilotAccountPanel } from './CopilotAccountPanel.tsx';
 import { useState } from 'react';
 import { TEAM_PRESETS, type TeamPreset } from '../../../shared/teamPresets.ts';
 import { api, type TeamView } from '../api.ts';
-import { MODEL_SUGGESTIONS, modelListId } from '../models.ts';
+import { useScopedDefaults } from '../library/useScopedDefaults.ts';
+import { modelListId } from '../models.ts';
 import { Icon } from './Icon.tsx';
 import { Modal } from './Modal.tsx';
+import { ModelDatalist } from './ModelDatalist.tsx';
 import { ProjectFolderInput } from './ProjectFolderInput.tsx';
 import { useToolAvailability } from '../useToolAvailability.ts';
 import { NewTeamMemberRow, toNewMember, type MemberDraft } from './team/NewTeamMemberRow.tsx';
@@ -68,6 +70,8 @@ export function NewTeamDialog({ defaultCwd, onClose, onCreated, notify }: NewTea
   const [goal, setGoal] = useState('');
   const [presetId, setPresetId] = useState<string | undefined>(DEFAULT_PRESET?.id);
   const [members, setMembers] = useState<readonly MemberDraft[]>(() => fromPreset(DEFAULT_PRESET));
+  const scoped = useScopedDefaults(cwd, (change) => setMembers((list) => list.map((m) => ({ ...m, loadout: change(m.loadout) }))));
+  const withScoped = (list: readonly MemberDraft[]) => list.map((m) => ({ ...m, loadout: scoped.addTo(m.loadout) }));
   const [requirePlanApproval, setRequirePlanApproval] = useState(true);
   const [presetEdited, setPresetEdited] = useState(false);
   const [maxWakes, setMaxWakes] = useState(40);
@@ -84,7 +88,7 @@ export function NewTeamDialog({ defaultCwd, onClose, onCreated, notify }: NewTea
   const choosePreset = (preset: TeamPreset) => {
     setPresetId(preset.id);
     setPresetEdited(false);
-    setMembers(fromPreset(preset));
+    setMembers(withScoped(fromPreset(preset)));
   };
   const update = (index: number, patch: Partial<MemberDraft>) =>
     edit((list) => list.map((m, i) => (i === index ? { ...m, ...patch } : m)));
@@ -95,18 +99,19 @@ export function NewTeamDialog({ defaultCwd, onClose, onCreated, notify }: NewTea
       const next = list.filter((_, i) => i !== index);
       return next.some((m) => m.role === 'lead') ? next : next.map((m, i) => ({ ...m, role: i === 0 ? 'lead' : 'worker' }));
     });
-  const add = () => edit((list) => [...list, draft({ name: nextName(list), role: 'worker', vendor: 'claude' })]);
+  const add = () => edit((list) => [...list, ...withScoped([draft({ name: nextName(list), role: 'worker', vendor: 'claude' })])]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(undefined);
     try {
+      const settled = await scoped.settle();
       const { team, notes } = await api.createTeam({
         name: name.trim() || 'Team',
         goal,
         cwd: cwd.trim(),
-        members: members.map(toNewMember),
+        members: members.map((m) => toNewMember({ ...m, loadout: settled(m.loadout) })),
         initGit,
         intercept,
         maxWakes,
@@ -164,9 +169,7 @@ export function NewTeamDialog({ defaultCwd, onClose, onCreated, notify }: NewTea
           </button>
           {members.some(member => member.vendor === 'copilot') && <CopilotAccountPanel compact />}
           {providers.map(({ id: v, launchLabel }) => (
-            <datalist key={v} id={modelListId(v)}>
-              {(MODEL_SUGGESTIONS[v] ?? []).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </datalist>
+            <ModelDatalist key={v} id={modelListId(v)} vendor={v} />
           ))}
         </fieldset>
 

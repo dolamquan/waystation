@@ -1,4 +1,4 @@
-.team-outputs { display: flex; flex-direction: column; gap: 24px; padding: 22px 0; min-width: 0; }
+.team-outputs { display: flex; flex-direction: column; gap: 24px; padding: 22px clamp(14px, 2vw, 22px); min-width: 0; }
 .team-outputs h3 { margin: 0; font-size: 16px; }
 .team-outputs p { margin: 8px 0 0; line-height: 1.65; overflow-wrap: anywhere; }
 .team-outputs > header > p, .team-output-empty p, .team-output-branches > p { color: var(--muted); font-size: 13px; max-width: 70ch; }

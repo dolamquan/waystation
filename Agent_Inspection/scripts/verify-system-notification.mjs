@@ -15,9 +15,10 @@ if (!process.versions.electron) {
   child.on('exit', (code) => { process.exitCode = code ?? 1; });
 } else {
   const { app, Notification, shell } = await import('electron');
-  const { DESKTOP_APP_ID, DesktopNotifications, registerNotificationShortcut } = await import('../desktop/notifications.mjs');
+  const { desktopIdentity, DesktopNotifications, registerNotificationShortcut } = await import('../desktop/notifications.mjs');
+  const { appUserModelId } = desktopIdentity({ packaged: app.isPackaged, execPath: process.execPath, projectRoot });
   app.setName('Waystation');
-  app.setAppUserModelId(DESKTOP_APP_ID);
+  app.setAppUserModelId(appUserModelId);
   app.on('window-all-closed', () => {});
   const timeout = setTimeout(() => { console.error('Native notification check timed out.'); app.exit(1); }, 15000);
   // Do not await readiness at module scope: Electron finishes loading the ESM entry before ready.
@@ -25,7 +26,7 @@ if (!process.versions.electron) {
     registerNotificationShortcut({ app, shell, projectRoot });
     const alerts = new DesktopNotifications({ Notification, icon: () => undefined, onClick: () => {} });
     await alerts.show({ title: 'Waystation notification check', body: 'Native Windows system alerts are connected. This check did not start a coding agent.' });
-    console.log(JSON.stringify({ ok: true, appId: DESKTOP_APP_ID, transport: 'Electron native Windows notification', acknowledgment: 'OS accepted; banner visibility follows Windows settings' }));
+    console.log(JSON.stringify({ ok: true, appId: appUserModelId, transport: 'Electron native Windows notification', acknowledgment: 'OS accepted; banner visibility follows Windows settings' }));
     // Keep the sender alive briefly so Windows can present the banner.
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 3000));
     clearTimeout(timeout);

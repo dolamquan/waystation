@@ -96,8 +96,8 @@ describe('operator features through the API', () => {
     });
     expect(agent.model).toBe('claude-sonnet-5-5');
     expect(agent.usage).toMatchObject({ contextTokens: 10_000, contextWindow: 1_000_000 });
-    // Sonnet 5.5: 1000 input * $2 + 500k output * $10 + 9000 cache reads * $0.20, per million.
-    expect(agent.usage?.costUsd).toBeCloseTo(0.002 + 5 + 0.0018, 4);
+    // Sonnet 5.5: 1000 input * $2 + 500k output * $10 + 9000 cache reads * $0.10, per million.
+    expect(agent.usage?.costUsd).toBeCloseTo(0.002 + 5 + 0.0009, 4);
     const { json } = await api('GET', '/api/usage?days=7');
     expect(json.usage.today.costUsd).toBeGreaterThan(5);
     expect(json.usage.byAgent.find((row: { agentId: string }) => row.agentId === id)).toMatchObject({ name: 'Spender', priced: true });

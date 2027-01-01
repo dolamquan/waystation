@@ -12,6 +12,20 @@ const team = (overrides: Partial<TeamView> = {}): TeamView => ({
   requirePlanApproval: false, pending: {}, pendingIds: {}, resumeGrant: { wakes: 20, minutes: 30 }, spend: { costUsd: 0, turns: 0 }, ...overrides,
 });
 
+describe('station offices for opened folders', () => {
+  it('gives an opened folder an empty office before any session runs there', () => {
+    const offices = stationOffices([], [], ['C:\\Projects\\fresh']);
+    expect(offices).toHaveLength(1);
+    expect(offices[0]).toMatchObject({ path: 'C:/Projects/fresh', name: 'fresh', agents: [] });
+  });
+
+  it('merges an opened folder with the sessions already working there', () => {
+    const offices = stationOffices([agent('a', 'c:/projects/fresh')], [], ['C:\\Projects\\Fresh\\']);
+    expect(offices).toHaveLength(1);
+    expect(offices[0].agents.map(a => a.id)).toEqual(['a']);
+  });
+});
+
 describe('station offices', () => {
   it('separates full working folders even when project labels and folder names match', () => {
     const offices = stationOffices([agent('a', 'C:/one/app'), agent('b', 'C:/two/app'), agent('c', 'C:/one/app/subfolder')], []);

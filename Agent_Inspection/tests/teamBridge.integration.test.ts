@@ -136,7 +136,7 @@ describe('teams over HTTP + the MCP bridge', () => {
     await until(() => sdkOptions.length === 2);
     expect(sdkOptions[1].model).toBe('claude-sonnet-5-5');
     expect(teamEnv(1).AGENT_TOWER_TEAM_TOKEN).not.toBe(teamEnv(0).AGENT_TOWER_TEAM_TOKEN);
-    expect((sdkOptions[1].hooks as { PreToolUse: Array<{ matcher: string }> }).PreToolUse.map((h) => h.matcher)).toEqual([expect.stringContaining("Write"), expect.stringContaining("Read")]);
+    expect((sdkOptions[1].hooks as { PreToolUse: Array<{ matcher: string }> }).PreToolUse.map((h) => h.matcher)).toEqual(["Bash|PowerShell", expect.stringContaining("Write"), expect.stringContaining("Read")]);
   });
 
   it('refuses agent routes without a member token, even with the operator token', async () => {

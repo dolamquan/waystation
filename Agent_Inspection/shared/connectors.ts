@@ -1,5 +1,5 @@
 /** Public connector metadata. Provider tokens never belong in these objects or workflow graphs. */
-export type ConnectorProvider = 'gmail' | 'drive' | 'slack' | 'discord' | 'whatsapp' | 'canva';
+export type ConnectorProvider = 'gmail' | 'drive' | 'slack' | 'discord' | 'whatsapp' | 'canva' | 'notion';
 export interface ConnectorTool {
   name: string; label: string; description: string; write: boolean; scopes: string[];
   inputSchema: Record<string, unknown>;
@@ -25,6 +25,7 @@ const schema = (properties: Record<string, unknown>, required: string[] = []) =>
 const str = { type: 'string', minLength: 1, maxLength: 2000 };
 const content = { type: 'string', minLength: 1, maxLength: 12000 };
 const limit = { type: 'integer', minimum: 1, maximum: 50 };
+const notionId = { type: 'string', pattern: '^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$' };
 const tool = (name: string, label: string, write: boolean, scopes: string[], inputSchema: Record<string, unknown>, description = label): ConnectorTool => ({ name, label, description, write, scopes, inputSchema });
 const gmailRead = ['https://www.googleapis.com/auth/gmail.readonly'];
 const driveRead = ['https://www.googleapis.com/auth/drive.readonly'];
@@ -34,10 +35,11 @@ export const CONNECTOR_PROVIDERS: ConnectorDefinition[] = [
     tool('gmail_read', 'Read an email', false, gmailRead, schema({ messageId: str }, ['messageId'])),
     tool('gmail_send', 'Send an email', true, ['https://www.googleapis.com/auth/gmail.send'], schema({ to: str, subject: str, body: content }, ['to', 'subject', 'body'])),
   ] },
-  { id: 'drive', name: 'Google Drive', description: 'Find files and read their metadata or export Google documents.', auth: 'oauth', docs: 'https://developers.google.com/drive/api/guides/about-auth', setup: 'Create a Google Desktop OAuth client and enable Drive API. Read-only Drive access may require verification for distribution.', tools: [
+  { id: 'drive', name: 'Google Drive', description: 'Find files, read their metadata, export Google documents, and create new ones with a separate permission.', auth: 'oauth', docs: 'https://developers.google.com/drive/api/guides/about-auth', setup: 'Create a Google Desktop OAuth client and enable Drive API. Read-only Drive access may require verification for distribution.', tools: [
     tool('drive_search', 'Find files', false, driveRead, schema({ query: str, limit })),
     tool('drive_metadata', 'Read file metadata', false, driveRead, schema({ fileId: str }, ['fileId'])),
     tool('drive_export', 'Export document as text', false, driveRead, schema({ fileId: str }, ['fileId']), 'Export a Google document as plain text. Binary files and spreadsheets need a different export adapter.'),
+    tool('drive_save_doc', 'Create a Google Doc', true, ['https://www.googleapis.com/auth/drive.file'], schema({ title: { ...str, maxLength: 200 }, text: { type: 'string', minLength: 1, maxLength: 400000 } }, ['title', 'text']), 'Create a Google Doc from Markdown. It cannot change documents made elsewhere.'),
   ] },
   { id: 'slack', name: 'Slack', description: 'Read public channels and send messages as the authorized user.', auth: 'oauth', docs: 'https://docs.slack.dev/authentication/using-pkce/', setup: 'Create a Slack app, enable PKCE, add the shown localhost redirect URL and requested user scopes. This uses user_scope, because Slack desktop redirects cannot request bot scopes.', tools: [
     tool('slack_channels', 'List public channels', false, ['channels:read'], schema({ limit })),
@@ -55,5 +57,14 @@ export const CONNECTOR_PROVIDERS: ConnectorDefinition[] = [
     tool('canva_designs', 'List designs', false, ['design:meta:read'], schema({ query: str })),
     tool('canva_design', 'Get design details', false, ['design:meta:read'], schema({ designId: str }, ['designId'])),
     tool('canva_create', 'Create a document design', true, ['design:content:write'], schema({ title: { ...str, maxLength: 255 } }, ['title'])),
+  ] },
+  { id: 'notion', name: 'Notion', description: 'Search and read the pages you share with the integration; append to or create pages with a separate permission.', auth: 'token', docs: 'https://developers.notion.com/docs/authorization', setup: 'Create an internal integration at notion.so/profile/integrations, copy its secret, and enter it here. Then open each page or database the agents may use in Notion and add the integration under ••• → Connections; the integration only sees what you share with it.', tools: [
+    tool('notion_search', 'Search pages and databases', false, [], schema({ query: { ...str, maxLength: 500 }, limit })),
+    tool('notion_page', 'Read page properties', false, [], schema({ pageId: notionId }, ['pageId'])),
+    tool('notion_blocks', 'Read page content', false, [], schema({ pageId: notionId }, ['pageId']), 'Read the top-level blocks of a page (up to 100).'),
+    tool('notion_query_database', 'List database rows', false, [], schema({ databaseId: notionId, limit }, ['databaseId'])),
+    tool('notion_append', 'Append text to a page', true, [], schema({ pageId: notionId, text: content }, ['pageId', 'text']), 'Append Markdown-like text (paragraphs, headings, bullets, to-dos) to the end of a page.'),
+    tool('notion_create_page', 'Create a page', true, [], schema({ parentPageId: notionId, title: { ...str, maxLength: 200 }, text: content }, ['parentPageId', 'title']), 'Create a child page under a page shared with the integration.'),
+    tool('notion_mark_done', 'Mark a database row done', true, [], schema({ pageId: notionId, property: { ...str, maxLength: 100 }, kind: { type: 'string', enum: ['checkbox', 'status'] }, value: { ...str, maxLength: 100 } }, ['pageId', 'property', 'kind']), 'Tick a checkbox property, or set a status property to the given value (default "Done").'),
   ] },
 ];

@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
+import type { Editor } from '@tiptap/react';
 import { api, request } from '../../api.ts';
-import { Icon } from '../Icon.tsx';
+import { Icon, type IconName } from '../Icon.tsx';
+import { RichTextField } from '../richText/RichTextField.tsx';
+import { RichToolbar } from '../richText/RichToolbar.tsx';
 import { Confirm, Modal } from '../Modal.tsx';
 import { itemName, type BoardItem } from './boardItems.ts';
 import { screenToWorld, type Point, type Rect, type Viewport } from './canvasLayout.ts';
-import { COLORS, componentNode, contains, createPlanningNode, drawingNode, layeredTemplate, linkNode, newNodeId, objectAt, objectName, parsePlanning, planningBrief, sketchEntry, withoutDanglingLinks, type NoteColor, type PlanningNode, type SketchVariant } from './planningBoard.ts';
+import { COLORS, componentNode, inkPath, contains, createPlanningNode, drawingNode, layeredTemplate, linkNode, newNodeId, objectAt, objectName, parsePlanning, planningBrief, sketchEntry, withoutDanglingLinks, type NoteColor, type PlanningNode, type SketchVariant } from './planningBoard.ts';
 import { DraftLink, SketchGlyph, SketchLibrary, SketchLink } from './SketchParts.tsx';
 import type { usePlanningBoard } from './usePlanningBoard.ts';
 import './planningCanvas.css';
@@ -13,21 +16,38 @@ import { downloadPlanningImage, renderPlanningImage } from './planningExport.ts'
 
 type Tool = 'select' | 'pan' | 'note' | 'text' | 'shape' | 'draw' | 'arrow' | 'connect' | 'component';
 type Board = ReturnType<typeof usePlanningBoard>;
-const TOOLS: readonly { id: Tool; label: string; key: string; path: string }[] = [
-  { id: 'select', label: 'Select', key: 'V', path: 'm5 3 14 9-7 2-3 7L5 3Z' },
-  { id: 'pan', label: 'Hand', key: 'H', path: 'M8 12V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-4a2 2 0 0 1 4 0v8c0 4-3 7-7 7h-1c-2 0-4-1-5-3l-4-6a2 2 0 0 1 3-2l2 2' },
-  { id: 'note', label: 'Sticky note', key: 'N', path: 'M4 3h16v12l-5 6H4V3Zm16 12h-5v6M8 8h8M8 12h6' },
-  { id: 'text', label: 'Text', key: 'T', path: 'M4 6V3h16v3M12 3v18M8 21h8' },
-  { id: 'shape', label: 'Shape', key: 'R', path: 'M4 4h16v16H4z' },
-  { id: 'draw', label: 'Pen', key: 'P', path: 'm4 16-1 5 5-1L21 7l-4-4L4 16ZM14 6l4 4' },
-  { id: 'arrow', label: 'Arrow', key: 'A', path: 'M4 20 20 4M9 4h11v11' },
-  { id: 'connect', label: 'Connect blocks', key: 'C', path: 'M3 4h6v5H3zM15 15h6v5h-6zM9 6.5h3a2 2 0 0 1 2 2v7.5M11.5 13.5 14 16l2.5-2.5' },
+const TOOLS: readonly { id: Tool; label: string; key: string; icon: IconName }[] = [
+  { id: 'select', label: 'Select', key: 'V', icon: 'cursor' },
+  { id: 'pan', label: 'Hand', key: 'H', icon: 'hand' },
+  { id: 'note', label: 'Sticky note', key: 'N', icon: 'note' },
+  { id: 'text', label: 'Text', key: 'T', icon: 'text' },
+  { id: 'shape', label: 'Shape', key: 'R', icon: 'square' },
+  { id: 'draw', label: 'Pen', key: 'P', icon: 'edit' },
+  { id: 'arrow', label: 'Arrow', key: 'A', icon: 'diagonal' },
+  { id: 'connect', label: 'Connect blocks', key: 'C', icon: 'connect' },
 ];
 /** Smallest size a block can be resized to: components can be small (a service row), notes keep room for text. */
 const minWidth = (node: PlanningNode): number => (node.kind === 'component' ? 40 : 100);
 const minHeight = (node: PlanningNode): number => (node.kind === 'component' ? 30 : 70);
 const INK: Record<NoteColor, string> = { sand: '#ebcf89', mint: '#9ad7bb', rose: '#e5a6b9', blue: '#a7cafa' };
-const editable = (target: EventTarget | null): boolean => target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable], .terminal-pane, .browser-page, [role="dialog"]'));
+/** Pen samples closer than this (in screen pixels) add nothing visible, only weight. */
+const INK_MIN_STEP_PX = 1.5;
+const MAX_STROKE_POINTS = 5000;
+const TEXT_LABEL = { note: 'Note text', shape: 'Shape text', text: 'Canvas text' } as const;
+const TEXT_PLACEHOLDER = { note: 'What are you thinking?', shape: 'Add a label…', text: 'Write something…' } as const;
+/** The formatting bar's size (it wraps to two rows when narrow), its distance from the object, and the room kept for the board's own controls. */
+const FORMAT_BAR = { width: 560, height: 40, wrappedHeight: 72, gap: 12, top: 136, bottom: 120, edge: 10 };
+/** Line width of a drawing, in board units (it scales with the zoom like everything else on the board). */
+const STROKE_WIDTH = 3;
+
+/** The pen's samples since the last event: Apple Pencil reports far more often than the screen redraws. */
+function samples(event: ReactPointerEvent): readonly { clientX: number; clientY: number }[] {
+  const native = event.nativeEvent;
+  const coalesced = typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents() : [];
+  return coalesced.length ? coalesced : [native];
+}
+
+const editable = (target: EventTarget | null): boolean => target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable], .rich-toolbar, .terminal-pane, .browser-page, [role="dialog"]'));
 
 function download(name: string, content: string, mime: string) {
   const url = URL.createObjectURL(new Blob([content], { type: mime }));
@@ -95,7 +115,14 @@ export function PlanningLayer({ board, viewport, stage, items, hasLocalTiles = f
 }) {
   const [tool, setTool] = useState<Tool>('select');
   const [color, setColor] = useState<NoteColor>('sand');
-  const [draft, setDraft] = useState<PlanningNode>();
+  /*
+   * The stroke being drawn lives outside React state: each pen sample only moves one SVG path (once per frame), instead
+   * of re-rendering the whole board, so ink keeps up with Apple Pencil on a tablet. It becomes a board object on release.
+   */
+  const ink = useRef<{ readonly pointerId: number; readonly kind: 'draw' | 'arrow'; readonly origin: Point; points: Point[]; frame?: number } | undefined>(undefined);
+  const inkLine = useRef<SVGPathElement>(null);
+  /** Once an Apple Pencil (or any pen) has drawn here, fingers move the board instead of drawing, so a resting palm leaves no marks. */
+  const penSeen = useRef(false);
   const [ask, setAsk] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -106,6 +133,8 @@ export function PlanningLayer({ board, viewport, stage, items, hasLocalTiles = f
   const [linkFrom, setLinkFrom] = useState<string>();
   const [linkPointer, setLinkPointer] = useState<Point>();
   const [editing, setEditing] = useState<string>();
+  /** The note, text or shape being written in, for the formatting bar. */
+  const [writing, setWriting] = useState<{ readonly id: string; readonly editor: Editor }>();
   const imageInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const gesture = useRef<{ nodes: readonly PlanningNode[]; next: readonly PlanningNode[] } | undefined>(undefined);
@@ -179,6 +208,8 @@ export function PlanningLayer({ board, viewport, stage, items, hasLocalTiles = f
     const root = stage.current?.closest('.console-canvas');
     const key = (event: KeyboardEvent) => {
       if (!root?.contains(event.target as Node) || editable(event.target)) return;
+      // The review side panel has its own shortcuts (C comment, V viewed, [ ] files); planning tools stay out of it.
+      if (event.target instanceof Element && event.target.closest('.review-panel')) return;
       const modified = event.ctrlKey || event.metaKey;
       if (event.key === 'Enter' && tool === 'component' && variant) { event.preventDefault(); add(componentNode(variant, middle())); setTool('select'); return; }
       if (event.key === 'Enter' && (tool === 'note' || tool === 'text' || tool === 'shape')) {
@@ -199,7 +230,41 @@ export function PlanningLayer({ board, viewport, stage, items, hasLocalTiles = f
     return () => root?.removeEventListener('keydown', key as EventListener);
   });
 
+  const stageBox = () => stage.current?.getBoundingClientRect();
+  /** Redraws the live stroke in screen pixels, at most once per frame. */
+  const paintInk = () => {
+    const current = ink.current;
+    if (!current || current.frame !== undefined) return;
+    current.frame = requestAnimationFrame(() => {
+      const live = ink.current;
+      if (!live) return;
+      live.frame = undefined;
+      const screen = live.points.map((point) => ({ x: point.x * viewport.zoom + viewport.panX, y: point.y * viewport.zoom + viewport.panY }));
+      let path = inkPath(screen);
+      if (live.kind === 'arrow' && screen.length > 1) {
+        const first = screen[0]!, last = screen.at(-1)!;
+        const angle = Math.atan2(last.y - first.y, last.x - first.x), size = 15 * viewport.zoom;
+        const wing = (offset: number) => `${last.x - size * Math.cos(angle + offset)} ${last.y - size * Math.sin(angle + offset)}`;
+        path += ` M${wing(0.5)} L${last.x} ${last.y} L${wing(-0.5)}`;
+      }
+      inkLine.current?.setAttribute('d', path);
+    });
+  };
+  const endInk = () => {
+    const current = ink.current;
+    if (current?.frame !== undefined) cancelAnimationFrame(current.frame);
+    ink.current = undefined;
+    inkLine.current?.setAttribute('d', '');
+    return current;
+  };
+  // A tool change (a shortcut pressed mid-stroke) removes the drawing surface, and the release never arrives: drop the stroke.
+  useEffect(() => () => { endInk(); }, [tool]);
+
   const createAt = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'pen') penSeen.current = true;
+    // A second finger or a resting palm while a stroke is under way: ignore it rather than start another.
+    if (ink.current) { event.preventDefault(); return; }
+    if ((tool === 'draw' || tool === 'arrow') && event.pointerType === 'touch' && penSeen.current) { onPan(event); return; }
     if (event.button !== 0 || tool === 'select' || tool === 'pan') return;
     event.preventDefault(); event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -212,31 +277,40 @@ export function PlanningLayer({ board, viewport, stage, items, hasLocalTiles = f
       setSelected([]); setLinkFrom(hit.id); setLinkPointer(point); return;
     }
     if (tool !== 'draw' && tool !== 'arrow') { add(createPlanningNode(tool, point, color)); setTool('select'); return; }
-    setSelected([]);
-    setDraft(drawingNode(tool, [point, point], color));
+    if (selected.length) setSelected([]);
+    ink.current = { pointerId: event.pointerId, kind: tool, origin: point, points: [point, point] };
+    paintInk();
   };
   const drawMove = (event: ReactPointerEvent) => {
     if (tool === 'connect') { if (linkFrom) setLinkPointer(world(event.clientX, event.clientY)); return; }
-    if (!draft) return;
-    const point = world(event.clientX, event.clientY);
-    const points = draft.points!.map((p) => ({ x: p.x + draft.x, y: p.y + draft.y }));
-    if (draft.kind === 'arrow') points.splice(1, points.length - 1, point);
-    else if (points.length < 5000 && Math.hypot(point.x - points.at(-1)!.x, point.y - points.at(-1)!.y) > 1 / viewport.zoom) points.push(point);
-    setDraft({ ...drawingNode(draft.kind as 'draw' | 'arrow', points, color), id: draft.id });
+    const current = ink.current;
+    if (!current || event.pointerId !== current.pointerId) return;
+    const box = stageBox();
+    const toWorld = (sample: { clientX: number; clientY: number }) => screenToWorld(viewport, { x: sample.clientX - (box?.left ?? 0), y: sample.clientY - (box?.top ?? 0) });
+    if (current.kind === 'arrow') { current.points = [current.origin, toWorld(event)]; paintInk(); return; }
+    const step = INK_MIN_STEP_PX / viewport.zoom;
+    for (const sample of samples(event)) {
+      if (current.points.length >= MAX_STROKE_POINTS) break;
+      const point = toWorld(sample), last = current.points.at(-1)!;
+      if (Math.hypot(point.x - last.x, point.y - last.y) >= step) current.points.push(point);
+    }
+    paintInk();
   };
-  const finishDrawing = () => {
+  const finishDrawing = (event: ReactPointerEvent) => {
     if (tool === 'connect') {
       // Released over another block: that is the target. Released where it started: wait for a click on the target.
       const hit = linkFrom && linkPointer ? objectAt(docRef.current.nodes, linkPointer) : undefined;
       if (linkFrom && hit && hit.id !== linkFrom) connect(linkFrom, hit.id);
       return;
     }
-    if (!draft) return;
-    if (draft.width > 3 || draft.height > 3) add(draft);
-    setDraft(undefined);
+    if (!ink.current || event.pointerId !== ink.current.pointerId) return;
+    const stroke = endInk()!;
+    const node = drawingNode(stroke.kind, stroke.points, color);
+    if (node.width > 3 || node.height > 3) add(node);
   };
+  const cancelDrawing = (event: ReactPointerEvent) => { if (ink.current?.pointerId === event.pointerId) endInk(); };
   const startMove = (event: ReactPointerEvent, node: PlanningNode, resize = false) => {
-    if (event.button !== 0 || (!resize && (event.target as Element).closest('button, textarea, input'))) return;
+    if (event.button !== 0 || (!resize && (event.target as Element).closest('button, textarea, input, .rich-text'))) return;
     event.preventDefault(); event.stopPropagation();
     if (event.shiftKey && !resize) { setSelected((current) => current.includes(node.id) ? current.filter((id) => id !== node.id) : [...current, node.id]); return; }
     if (!resize && onDragSelection?.(event, node.id)) return;
@@ -304,7 +378,7 @@ export function PlanningLayer({ board, viewport, stage, items, hasLocalTiles = f
   });
 
   const stroke = (node: PlanningNode, temporary = false) => {
-    const path = node.points!.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${point.y}`).join(' ');
+    const path = node.kind === 'draw' ? inkPath(node.points!) : node.points!.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${point.y}`).join(' ');
     const last = node.points!.at(-1)!, first = node.points![0]!;
     const angle = Math.atan2(last.y - first.y, last.x - first.x);
     const wing = (offset: number) => `${last.x - 15 * Math.cos(angle + offset)} ${last.y - 15 * Math.sin(angle + offset)}`;
@@ -317,8 +391,8 @@ export function PlanningLayer({ board, viewport, stage, items, hasLocalTiles = f
       style={{ left: node.x * viewport.zoom + viewport.panX, top: node.y * viewport.zoom + viewport.panY, width: Math.max(1, node.width * viewport.zoom), height: Math.max(1, node.height * viewport.zoom), color: INK[node.color] }}
       viewBox={`0 0 ${node.width} ${node.height}`} preserveAspectRatio="none">
       <path d={path} fill="none" stroke="transparent" strokeWidth={18 / viewport.zoom} className={temporary ? '' : 'planning-stroke-hit'} onPointerDown={temporary ? undefined : (event) => startMove(event, node)} />
-      <path d={path} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      {node.kind === 'arrow' && <path d={`M${wing(0.5)} L${last.x} ${last.y} L${wing(-0.5)}`} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}
+      <path d={path} fill="none" stroke="currentColor" strokeWidth={STROKE_WIDTH} strokeLinecap="round" strokeLinejoin="round" />
+      {node.kind === 'arrow' && <path d={`M${wing(0.5)} L${last.x} ${last.y} L${wing(-0.5)}`} fill="none" stroke="currentColor" strokeWidth={STROKE_WIDTH} strokeLinecap="round" strokeLinejoin="round" />}
     </svg>;
   };
   const resizeKeys = (node: PlanningNode) => (event: React.KeyboardEvent) => {
@@ -380,14 +454,32 @@ export function PlanningLayer({ board, viewport, stage, items, hasLocalTiles = f
       }}>
       <header className="planning-node-handle"><span>{node.kind === 'note' ? 'Idea' : node.kind === 'image' ? 'Reference' : node.kind === 'shape' ? 'Shape' : 'Text'}</span><svg className="planning-handle-dots" width="13" height="16" viewBox="0 0 13 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="4" r="1" /><circle cx="9" cy="4" r="1" /><circle cx="4" cy="8" r="1" /><circle cx="9" cy="8" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="9" cy="12" r="1" /></svg></header>
       {node.kind === 'image' ? <><img draggable={false} src={node.src} alt={node.text || 'Canvas reference'} /><input className="planning-image-caption" aria-label="Image description" placeholder="Describe this reference" maxLength={12000} value={node.text} onChange={(event) => patch(node.id, { text: event.target.value })} /></>
-        : <textarea aria-label={node.kind === 'note' ? 'Note text' : node.kind === 'shape' ? 'Shape text' : 'Canvas text'} placeholder={node.kind === 'note' ? 'What are you thinking?' : node.kind === 'shape' ? 'Add a label…' : 'Write something…'} value={node.text} maxLength={12000} onChange={(event) => patch(node.id, { text: event.target.value })} spellCheck />}
+        : <RichTextField label={TEXT_LABEL[node.kind]} placeholder={TEXT_PLACEHOLDER[node.kind]} value={node.text} maxLength={12000}
+          onChange={(text) => patch(node.id, { text })} onLimit={() => notify('This object is full. Shorten its text, or continue in another note.', 'error')}
+          onEditor={(editor) => setWriting((current) => (editor ? { id: node.id, editor } : current?.id === node.id ? undefined : current))} />}
       <button className="planning-node-resize" aria-label={`Resize ${node.kind}`} title="Drag or use arrow keys to resize" onPointerDown={(event) => startMove(event, node, true)} onKeyDown={(event) => {
         const deltas: Record<string, Point> = { ArrowLeft: { x: -10, y: 0 }, ArrowRight: { x: 10, y: 0 }, ArrowUp: { x: 0, y: -10 }, ArrowDown: { x: 0, y: 10 } };
         const delta = deltas[event.key]; if (delta) { event.preventDefault(); event.stopPropagation(); patch(node.id, { width: Math.max(minWidth(node), node.width + delta.x), height: Math.max(minHeight(node), node.height + delta.y) }); }
       }}><Icon name="expand" size={12} /></button>
     </article>;
   };
+  /** Above the object being written in, or below it when there is no room, and always within the board. */
+  const formatBar = () => {
+    const node = writing && live(writing.id);
+    if (!node) return null;
+    const box = stage.current?.getBoundingClientRect();
+    const stageWidth = box?.width ?? 800, stageHeight = box?.height ?? 600;
+    const width = Math.min(FORMAT_BAR.width, stageWidth - 2 * FORMAT_BAR.edge);
+    const height = width < FORMAT_BAR.width ? FORMAT_BAR.wrappedHeight : FORMAT_BAR.height;
+    const above = node.y * viewport.zoom + viewport.panY - FORMAT_BAR.gap;
+    const below = (node.y + node.height) * viewport.zoom + viewport.panY + FORMAT_BAR.gap;
+    const fitsAbove = above - height >= FORMAT_BAR.top;
+    const top = fitsAbove ? Math.min(above, stageHeight - FORMAT_BAR.bottom) : Math.max(FORMAT_BAR.top, Math.min(below, stageHeight - FORMAT_BAR.bottom - height));
+    const left = Math.max(FORMAT_BAR.edge, Math.min(node.x * viewport.zoom + viewport.panX, stageWidth - width - FORMAT_BAR.edge));
+    return <RichToolbar key={writing.id} editor={writing.editor} className="planning-format" style={{ left, top, maxWidth: width, transform: fitsAbove ? 'translateY(-100%)' : undefined }} />;
+  };
   return <>
+    {formatBar()}
     {(board.unreadable !== undefined || board.conflict) && <section className="planning-recovery" role="alert">
       <strong>{board.unreadable !== undefined ? 'This saved board could not be opened.' : 'Another window changed this board.'}</strong>
       <p>{board.unreadable !== undefined ? 'Your saved data is preserved. Download it before replacing this board.' : 'Your work is kept here. Choose which version to keep, or export a copy of yours first.'}</p>
@@ -397,34 +489,35 @@ export function PlanningLayer({ board, viewport, stage, items, hasLocalTiles = f
     <div className="planning-world">
       {doc.nodes.map(renderNode)}
       {doc.nodes.filter((node) => node.kind === 'link').map(renderLink)}
-      {draft && stroke(draft, true)}
       {tool === 'connect' && linkFrom && linkPointer && live(linkFrom) && <DraftLink from={live(linkFrom)!} pointer={linkPointer} viewport={viewport} />}
     </div>
     {tool === 'connect' && <p className="sketch-hint" role="status">{linkFrom ? 'Now click (or drag to) the block it connects to. Esc to stop.' : 'Click a block, then the block it connects to. Esc to stop.'}</p>}
     {tool === 'component' && variant && <p className="sketch-hint" role="status">Click the canvas to place {sketchEntry(variant).label.toLowerCase()}. Enter places it in the centre.</p>}
-    {tool !== 'select' && <svg className={`planning-create-surface ${tool === 'pan' ? 'planning-pan-surface' : ''}`} aria-label={`${tool} tool: click or draw on the canvas`} onPointerDown={tool === 'pan' ? onPan : createAt} onPointerMove={drawMove} onPointerUp={finishDrawing} onPointerCancel={() => setDraft(undefined)} />}
+    {tool !== 'select' && <svg className={`planning-create-surface ${tool === 'pan' ? 'planning-pan-surface' : ''}`} aria-label={`${tool} tool: click or draw on the canvas`} onPointerDown={tool === 'pan' ? onPan : createAt} onPointerMove={drawMove} onPointerUp={finishDrawing} onPointerCancel={cancelDrawing}>
+      <path ref={inkLine} className="planning-ink" fill="none" stroke={INK[color]} strokeWidth={STROKE_WIDTH * viewport.zoom} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>}
     <div className="planning-heading">
       <input aria-label="Canvas name" value={doc.title} maxLength={120} onChange={(event) => change((current) => ({ ...current, title: event.target.value }))} onBlur={() => { if (!doc.title.trim()) change((current) => ({ ...current, title: 'Untitled canvas' })); }} />
       <span role="status" className={board.saveState === 'Not saved' ? 'planning-save-error' : ''}>{board.saveState}{board.saveState === 'Not saved' ? ' · Export a copy to keep your work' : ' · Your ideas + your agents'}</span>
     </div>
     <div className="planning-top-actions">
-      <button type="button" aria-label="Undo canvas change" title="Undo (Ctrl+Z)" disabled={!board.canUndo} onClick={board.undo}><svg viewBox="0 0 24 24"><path d="M4 10h10a6 6 0 0 1 0 12M4 10l6-6M4 10l6 6" /></svg></button>
-      <button type="button" aria-label="Redo canvas change" title="Redo (Ctrl+Shift+Z)" disabled={!board.canRedo} onClick={board.redo}><svg viewBox="0 0 24 24"><path d="M20 10H10a6 6 0 0 0 0 12M20 10l-6-6M20 10l-6 6" /></svg></button>
-      <button type="button" aria-expanded={sharing} onClick={() => setSharing(!sharing)}><Icon name="crew" size={15} />Share board</button>
+      <button type="button" aria-label="Undo canvas change" title="Undo (Ctrl+Z)" disabled={!board.canUndo} onClick={board.undo}><Icon name="undo" /></button>
+      <button type="button" aria-label="Redo canvas change" title="Redo (Ctrl+Shift+Z)" disabled={!board.canRedo} onClick={board.redo}><Icon name="redo" /></button>
+      <button type="button" aria-expanded={sharing} onClick={() => setSharing(!sharing)}><Icon name="share" size={15} />Share board</button>
     </div>
     {sharing && <section className="planning-share" aria-label="Share board">
       <h3>Bring someone into the idea</h3><p>Export an editable board for a collaborator. They can import it into their own canvas and send a copy back.</p>
-      <button type="button" onClick={() => download(`${doc.title.replace(/[^a-z0-9_-]/gi, '-').slice(0, 80) || 'canvas'}.waystation.json`, JSON.stringify(doc, null, 2), 'application/json')}><Icon name="copy" size={15} />Export editable board</button>
-      <button type="button" onClick={() => importInput.current?.click()}><Icon name="folder" size={15} />Import a board</button>
-      <button type="button" onClick={() => download('canvas-brief.md', planningBrief(doc, doc.nodes), 'text/markdown')}><Icon name="book" size={15} />Export as a brief</button>
+      <button type="button" onClick={() => download(`${doc.title.replace(/[^a-z0-9_-]/gi, '-').slice(0, 80) || 'canvas'}.waystation.json`, JSON.stringify(doc, null, 2), 'application/json')}><Icon name="download" size={15} />Export editable board</button>
+      <button type="button" onClick={() => importInput.current?.click()}><Icon name="upload" size={15} />Import a board</button>
+      <button type="button" onClick={() => download('canvas-brief.md', planningBrief(doc, doc.nodes), 'text/markdown')}><Icon name="file" size={15} />Export as a brief</button>
       <button type="button" disabled={exporting || !doc.nodes.length} onClick={() => {
         setExporting(true); void renderPlanningImage(doc, doc.nodes).then((data) => downloadPlanningImage(doc.title, data)).catch((error) => notify((error as Error).message, 'error')).finally(() => setExporting(false));
       }}><Icon name="image" size={15} />{exporting ? 'Preparing image…' : 'Export as an image'}</button>
       <p className="planning-share-note">Shared files include your notes, drawings and images. Live remote invitations are not connected yet.</p>
     </section>}
     <div className="planning-palette" role="toolbar" aria-label="Whiteboard tools">
-      {TOOLS.map((entry) => <button type="button" key={entry.id} aria-label={`${entry.label} (${entry.key})`} aria-pressed={tool === entry.id} title={`${entry.label} (${entry.key})${['note', 'text', 'shape'].includes(entry.id) ? ' · Press Enter to place in the center' : ''}`} onClick={() => { setTool(entry.id); stage.current?.focus(); }}><svg viewBox="0 0 24 24"><path d={entry.path} /></svg></button>)}
-      <button type="button" aria-label="Architecture components (L)" aria-pressed={library || tool === 'component'} title="Architecture components (L)" onClick={() => setLibrary((open) => !open)}><svg viewBox="0 0 24 24"><path d="M4 4h6v5H4zM14 4h6v5h-6zM9 15h6v5H9zM7 9v3h10V9M12 12v3" /></svg></button>
+      {TOOLS.map((entry) => <button type="button" key={entry.id} aria-label={`${entry.label} (${entry.key})`} aria-pressed={tool === entry.id} title={`${entry.label} (${entry.key})${['note', 'text', 'shape'].includes(entry.id) ? ' · Press Enter to place in the center' : ''}`} onClick={() => { setTool(entry.id); stage.current?.focus(); }}><Icon name={entry.icon} /></button>)}
+      <button type="button" aria-label="Architecture components (L)" aria-pressed={library || tool === 'component'} title="Architecture components (L)" onClick={() => setLibrary((open) => !open)}><Icon name="blocks" /></button>
       <span className="planning-divider" />
       <button type="button" aria-label="Add image" title="Upload an image, or drop one on the board" onClick={() => imageInput.current?.click()}><Icon name="image" size={19} /></button>
     </div>
@@ -436,13 +529,13 @@ export function PlanningLayer({ board, viewport, stage, items, hasLocalTiles = f
       }} />)}
     </div>
     {selectedNodes.length > 0 && <div className="planning-selection" role="toolbar" aria-label="Selected objects">
-      <span>{selectedNodes.length} selected</span><button type="button" onClick={() => setAsk(true)}><Icon name="sparkle" size={15} />Ask an agent</button>
+      <span>{selectedNodes.length} selected</span><button type="button" onClick={() => setAsk(true)}><Icon name="message" size={15} />Ask an agent</button>
       <button type="button" aria-label="Duplicate selected objects" title="Duplicate (Ctrl+D)" onClick={duplicate}><Icon name="copy" size={15} /></button>
       <button type="button" aria-label="Delete selected objects" title="Delete" onClick={remove}><Icon name="trash" size={15} /></button>
       <button type="button" aria-label="Deselect objects" onClick={() => setSelected([])}><Icon name="close" size={14} /></button>
     </div>}
-    {doc.nodes.length === 0 && items.length === 0 && !hasLocalTiles && <div className="planning-empty"><Icon name="cursor" size={28} /><h2>A little space for your next big idea.</h2><p>Sketch a thought, collect references, or plan something together. Bring agents in whenever you’re ready.</p><button type="button" onClick={() => { add(createPlanningNode('note', center(), color)); setTool('select'); }}><Icon name="plus" size={15} />Start with a note</button><small>Use the tools on the left, or drop an image anywhere.</small></div>}
-    {doc.nodes.length > 0 && selectedNodes.length === 0 && <button className="planning-ask-board" type="button" onClick={() => setAsk(true)}><Icon name="sparkle" size={15} />Ask an agent about this board</button>}
+    {doc.nodes.length === 0 && items.length === 0 && !hasLocalTiles && <div className="planning-empty"><Icon name="cursor" size={28} /><h2>Nothing on this canvas yet</h2><p>Sketch a thought, collect references, or plan something together. Bring agents in whenever you’re ready.</p><button type="button" onClick={() => { add(createPlanningNode('note', center(), color)); setTool('select'); }}><Icon name="plus" size={15} />Start with a note</button><small>Use the tools on the left, or drop an image anywhere.</small></div>}
+    {doc.nodes.length > 0 && selectedNodes.length === 0 && <button className="planning-ask-board" type="button" onClick={() => setAsk(true)}><Icon name="message" size={15} />Ask an agent about this board</button>}
     <input ref={imageInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="Upload canvas image" onChange={(event) => { void addImage(event.target.files?.[0]); event.target.value = ''; }} />
     <input ref={importInput} type="file" accept=".json,.waystation.json" hidden aria-label="Import canvas file" onChange={(event) => { void importBoard(event.target.files?.[0]); event.target.value = ''; }} />
     {ask && createPortal(<AgentIdeaDialog board={board} nodes={selectedNodes.length ? selectedNodes : doc.nodes} items={items} notify={notify} onClose={() => setAsk(false)} onNewConsole={onNewConsole} />, document.body)}

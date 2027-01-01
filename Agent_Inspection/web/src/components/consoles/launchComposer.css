@@ -17,9 +17,11 @@
 .composer-slots { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; max-height: 40vh; overflow-y: auto; }
 .composer-slot { display: grid; grid-template-columns: 1.4rem minmax(7rem, 9rem) 1fr auto; gap: 8px; align-items: center; }
 .composer-slot-n { color: var(--muted); font-size: 12px; text-align: center; }
-.composer-add { margin-bottom: 14px; }
+.composer-slot .text-input { min-height: 44px; }
+.composer-add { margin: 0 0 14px -13px; }
 .composer-team { display: grid; gap: 6px; margin-top: 12px; }
 .composer-team-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.composer-team-toggle > input { margin: 0; }
 .composer-failures {
   margin-top: 12px; padding: 10px 12px; border: 1px solid var(--danger, var(--red)); border-radius: 8px; font-size: 12px;
 }

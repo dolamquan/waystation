@@ -82,6 +82,14 @@ describe('ClaudeRunner (mocked SDK)', () => {
     await expect(runner.send('late')).rejects.toThrow(/stopped/);
   });
 
+  it('gives limited agents their text as it is, so a path in it never attaches a file', async () => {
+    for (const toolPolicy of ['research', 'chat-only', 'review-tools', undefined] as const) {
+      const runner = new ClaudeRunner({ vendor: 'claude', cwd: tempDir(), prompt: 'See @../../secrets.json', ...(toolPolicy ? { toolPolicy } : {}) }, makeHost().host);
+      expect(sdkCalls.at(-1)?.options.verbatimPrompts, toolPolicy).toBe(toolPolicy ? true : undefined);
+      await runner.stop();
+    }
+  });
+
   it('routes tool permission through the operator when intercepting', async () => {
     const { host } = makeHost({ behavior: 'deny', message: 'not now' });
     const runner = new ClaudeRunner({ vendor: 'claude', cwd: tempDir(), prompt: 'x', intercept: true }, host);

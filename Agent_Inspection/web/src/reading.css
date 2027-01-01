@@ -65,7 +65,11 @@ button, input, select, textarea { font-family: var(--font); }
 .dashboard-footer span:last-child { font: 12px var(--font); }
 .modal-head h2 { font-size: 23px; letter-spacing: -.3px; }
 .modal-body { font-size: 15px; line-height: 1.6; }
-.form label, .check { font-size: 14px; }
+.form label, .form .form-field, .check { font-size: 14px; }
+/* Side-by-side fields share one height, and checkboxes start on the same edge as the fields above them. */
+.form .form-field { gap: 7px; }
+.form-pair :is(input, select).text-input { min-height: 44px; }
+.form label.check > input { margin: 4px 0 0; }
 .segmented button { font-size: 13px; }
 .toast { font-size: 14px; }
 .empty h3 { font-size: 19px; }

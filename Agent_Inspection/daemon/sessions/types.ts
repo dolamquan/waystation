@@ -20,7 +20,7 @@ export interface SessionRecord {
   readonly originalRequest?: string;
   readonly latestResult?: string;
   /** Credentials and generated bridge configuration never enter the history. */
-  readonly launch?: Pick<ManagedLaunch, 'vendor' | 'cwd' | 'name' | 'model' | 'appendSystemPrompt' | 'writeRoot'>;
+  readonly launch?: Pick<ManagedLaunch, 'vendor' | 'cwd' | 'name' | 'model' | 'appendSystemPrompt' | 'writeRoot' | 'toolPolicy'>;
   readonly loadout?: unknown;
   readonly teamId?: string;
 }

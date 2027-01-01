@@ -5,6 +5,7 @@ import { contextWindowFor, costUsd } from '../daemon/usage/pricing.ts';
 import {
   UsageMeter, ZERO_TOKENS, claudeUsageSample, codexExecTurnUsage, codexRolloutModel, codexRolloutUsage, scanJsonl,
 } from '../daemon/usage/usageMeter.ts';
+import { MODEL_SUGGESTIONS } from '../web/src/models.ts';
 import { tempDir } from './helpers.ts';
 
 const claudeLine = (id: string, usage: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
@@ -20,6 +21,15 @@ describe('pricing', () => {
     expect(costUsd('claude-opus-5-5', tokens)).toBeCloseTo(37.2, 5);
   });
 
+  it('prices every Claude model the model menu offers, at its own rate', () => {
+    for (const model of MODEL_SUGGESTIONS.claude) expect(costUsd(model.id, { ...ZERO_TOKENS, output: 1_000_000 }), model.id).toBeGreaterThan(0);
+    // Without entries of their own these fell back to the price of Opus 5, Sonnet 5 and Fable 5.
+    const million = { ...ZERO_TOKENS, output: 1_000_000, cacheRead: 1_000_000 };
+    expect(costUsd('claude-opus-5-6', million)).toBeCloseTo(20.2, 5);
+    expect(costUsd('claude-sonnet-5-6', million)).toBeCloseTo(10.1, 5);
+    expect(costUsd('claude-fable-5-2', million)).toBeCloseTo(40.2, 5);
+  });
+
   it('resolves dated and provider-prefixed ids, and leaves unknown models unpriced', () => {
     expect(contextWindowFor('claude-haiku-4-5-20251001')).toBe(200_000);
     expect(contextWindowFor('us.anthropic.claude-sonnet-5-5')).toBe(1_000_000);
@@ -27,6 +37,11 @@ describe('pricing', () => {
     // Haiku 5.5 was missing, so team and agent spend on it read as $0.
     expect(costUsd('claude-haiku-5-5', { ...ZERO_TOKENS, input: 1_000_000, output: 1_000_000 })).toBeCloseTo(0.6, 5);
     expect(contextWindowFor('claude-haiku-5-5')).toBe(1_000_000);
+    expect(costUsd('claude-opus-5-20260901', { ...ZERO_TOKENS, output: 1_000_000 })).toBe(25);
+    // Newer than any listed version: the family's highest price, so a spend cap still counts it.
+    for (const id of ['claude-opus-5-9', 'claude-opus-6', 'claude-opus-6-20270301']) expect(costUsd(id, { ...ZERO_TOKENS, output: 1_000_000 }), id).toBe(25);
+    expect(contextWindowFor('claude-haiku-6')).toBe(1_000_000);
+    for (const id of ['claude-opus-4-1', 'claude-novel-1', 'claude-opus']) expect(costUsd(id, { ...ZERO_TOKENS, output: 1_000_000 }), id).toBeUndefined();
     expect(costUsd('gpt-6.1-sol', { ...ZERO_TOKENS, output: 1_000_000 })).toBeUndefined();
     expect(costUsd(undefined, ZERO_TOKENS)).toBeUndefined();
   });

@@ -22,8 +22,6 @@
 .file-image { display: grid; place-items: center; min-height: 100%; padding: 12px; background: repeating-conic-gradient(color-mix(in srgb, var(--on-deep) 3%, transparent) 0 25%, transparent 0 50%) 0 0 / 18px 18px; }
 .file-image img { max-width: 100%; height: auto; }
 
-.pdf-view { display: grid; gap: 12px; justify-items: center; padding: 12px; background: var(--deep-2); }
-.pdf-page { display: block; width: 100%; max-width: 900px; height: auto; background: var(--panel); box-shadow: 0 4px 16px color-mix(in srgb, var(--shadow-ink) 40%, transparent); }
 
 .nb-view { display: grid; gap: 10px; padding: 12px 16px 20px; font-size: 13px; line-height: 1.55; }
 .nb-markdown { overflow-wrap: anywhere; }

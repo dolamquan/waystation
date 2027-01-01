@@ -6,15 +6,20 @@ import WebSocket from 'ws';
 import { buildUiIfNeeded, buildUiUrl, redactToken, towerHome } from '../scripts/waystation.mjs';
 import { DesktopRuntime, requestDaemon, verifyNode } from './runtime.mjs';
 import { daemonEnvironment, effectivePaths, PATH_KEYS, readSettings, validatePreferences, writeSettings } from './settings.mjs';
-import { AttentionTracker, externalUrl, isStationUrl, trustedSender } from './security.mjs';
-import { DESKTOP_APP_ID, DesktopNotifications, registerNotificationShortcut } from './notifications.mjs';
+import { AttentionTracker, allowedPermission, externalUrl, isStationUrl, trustedSender } from './security.mjs';
+import { desktopIdentity, DesktopNotifications, registerNotificationShortcut } from './notifications.mjs';
+import { appIconPath } from './icon.mjs';
+import { desktopLaunch } from './packaging.mjs';
+import { attachDesktopUpdates } from './updates.mjs';
+import electronUpdater from 'electron-updater';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const launch = desktopLaunch({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, env: process.env });
 const home = resolve(towerHome());
 mkdirSync(join(home, 'desktop-profile'), { recursive: true });
 app.setName('Waystation');
 app.setPath('userData', join(home, 'desktop-profile'));
-app.setAppUserModelId(DESKTOP_APP_ID);
+app.setAppUserModelId(desktopIdentity({ packaged: app.isPackaged, execPath: process.execPath, projectRoot }).appUserModelId);
 
 let settings = readSettings(home);
 let mainWindow;
@@ -28,11 +33,23 @@ let finalQuit = false;
 let quitPromise;
 let connecting = false;
 let notice;
+let updates;
 let status = 'Starting Waystation';
 const agentNotifications = new DesktopNotifications({ Notification, icon: stationIcon, onClick: () => showWindow() });
 
-/** The Waystation planet in black and green (same artwork as web/public/waystation-mark.svg), drawn without an image file. */
+let cachedStationIcon;
+
+/** The Waystation mark for the window, taskbar, tray and notifications: desktop/assets/waystation.ico, or a drawn fallback. */
 function stationIcon() {
+  if (cachedStationIcon) return cachedStationIcon;
+  const fromFile = nativeImage.createFromPath(appIconPath(projectRoot));
+  if (fromFile.isEmpty()) console.error(`Waystation icon missing at ${appIconPath(projectRoot)}; run npm run desktop:icon. Using the drawn fallback.`);
+  cachedStationIcon = fromFile.isEmpty() ? drawnStationIcon() : fromFile;
+  return cachedStationIcon;
+}
+
+/** The Waystation planet in black and green (same artwork as web/public/waystation-mark.svg), drawn without an image file. */
+function drawnStationIcon() {
   const size = 32;
   const pixels = Buffer.alloc(size * size * 4);
   const tile = [10, 10, 11], ring = [79, 211, 148], ringBack = [37, 104, 74], moon = [182, 245, 211];
@@ -84,6 +101,7 @@ function updateTray(summary) {
       writeSettings(home, settings);
       updateTray();
     } },
+    ...(updates?.menuItems() ?? []),
     { type: 'separator' },
     { label: 'Quit Waystation', click: () => app.quit() },
   ]));
@@ -93,6 +111,12 @@ function persistWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   settings.window = { ...mainWindow.getNormalBounds(), maximized: mainWindow.isMaximized() };
   try { writeSettings(home, settings); } catch (error) { console.error('Could not save window preferences:', redactToken(error.message)); }
+}
+
+/** Links from the station open in the system browser; an agent's localhost server is fine, the daemon's port is not. */
+function browserUrl(url) {
+  const stationPort = stationOrigin ? new URL(stationOrigin).port : undefined;
+  return externalUrl(url, { allowLoopback: true, blockedPorts: stationPort ? [stationPort] : [] });
 }
 
 function createWindow() {
@@ -106,7 +130,7 @@ function createWindow() {
     ? { x: saved.x, y: saved.y } : {};
   mainWindow = new BrowserWindow({
     width, height, ...position, minWidth: Math.min(900, display.width), minHeight: Math.min(620, display.height),
-    title: 'Waystation', icon: stationIcon(), backgroundColor: '#0a0a0b', show: false,
+    title: 'Waystation', icon: stationIcon(), backgroundColor: '#0e0e0f', show: false,
     webPreferences: { preload: join(projectRoot, 'desktop', 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false },
   });
   mainWindow.once('ready-to-show', () => { if (saved.maximized) mainWindow.maximize(); if (process.env.WAYSTATION_DESKTOP_HIDDEN !== '1') mainWindow.show(); });
@@ -119,26 +143,29 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (stationOrigin && isStationUrl(url, stationOrigin)) return;
     event.preventDefault();
-    const external = externalUrl(url);
-    if (external) void shell.openExternal(external).catch(() => undefined);
+    const external = browserUrl(url);
+    if (external) void shell.openExternal(external).catch((error) => console.error('Could not open link:', redactToken(error.message)));
   });
   mainWindow.webContents.on('will-redirect', (event, url) => { if (!stationOrigin || !isStationUrl(url, stationOrigin)) event.preventDefault(); });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    const external = externalUrl(url);
-    if (external) void shell.openExternal(external).catch(() => undefined);
+    const external = browserUrl(url);
+    if (external) void shell.openExternal(external).catch((error) => console.error('Could not open link:', redactToken(error.message)));
     return { action: 'deny' };
   });
   mainWindow.webContents.on('will-attach-webview', (event) => event.preventDefault());
   const session = mainWindow.webContents.session;
-  session.setPermissionCheckHandler(() => false);
-  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  // Everything is refused except clipboard writes from the station page itself; before this, every copy button failed.
+  session.setPermissionCheckHandler((_contents, permission, requestingOrigin) => allowedPermission(permission, `${requestingOrigin}/`, stationOrigin));
+  session.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(allowedPermission(permission, details?.requestingUrl ?? contents.getURL(), stationOrigin)));
   mainWindow.webContents.on('render-process-gone', () => {
     if (!finalQuit) void recover('The station window stopped responding. The daemon is still running.', true);
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Waystation', submenu: [
       { label: 'Desktop setup', accelerator: 'CmdOrCtrl+,', click: () => showWindow('setup') },
-      { label: 'Hide to tray', click: () => mainWindow.hide() }, { type: 'separator' },
+      { label: 'Hide to tray', click: () => mainWindow.hide() },
+      { label: 'Check for updates…', click: () => void updates?.checkNow() }, { type: 'separator' },
       { label: 'Quit Waystation', accelerator: 'CmdOrCtrl+Q', click: () => app.quit() },
     ] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
@@ -243,11 +270,17 @@ async function connectStation(restart = false) {
   try {
     await mainWindow.loadFile(join(projectRoot, 'desktop', 'status.html'));
     if (restart) await runtime.stop();
-    nodeVersion = verifyNode(process.env.WAYSTATION_NODE);
-    status = 'Building the station'; updateTray();
-    mainWindow.webContents.send('desktop:status', 'Preparing your workspace. The first build may take a moment.');
-    await buildUiIfNeeded(process.env.WAYSTATION_NODE);
-    if (!runtime || restart) runtime = new DesktopRuntime({ projectRoot, nodePath: process.env.WAYSTATION_NODE, home, env: daemonEnvironment(settings) });
+    try { nodeVersion = verifyNode(launch.nodePath); }
+    catch (error) {
+      if (!app.isPackaged) throw error;
+      throw new Error('Waystation\'s bundled runtime is missing or damaged. Reinstall Waystation to repair it.');
+    }
+    if (launch.buildUi) {
+      status = 'Building the station'; updateTray();
+      mainWindow.webContents.send('desktop:status', 'Preparing your workspace. The first build may take a moment.');
+      await buildUiIfNeeded(launch.nodePath);
+    }
+    if (!runtime || restart) runtime = new DesktopRuntime({ projectRoot, nodePath: launch.nodePath, home, env: { ...daemonEnvironment(settings), ...launch.extraEnv } });
     runtime.onExit = () => {
       closeFeed(); status = 'Daemon stopped'; updateTray();
       void recover('The Waystation daemon stopped. Restart it to reconnect your station.');
@@ -266,7 +299,7 @@ async function connectStation(restart = false) {
 async function recover(message, replaceWindow = false) {
   if (finalQuit || quitPromise) return;
   showWindow();
-  const result = await dialog.showMessageBox(mainWindow, { type: 'error', title: 'Waystation could not connect', message: redactToken(message), detail: 'Your saved data is kept. Check the terminal output or docs/desktop.md for setup and recovery steps.', buttons: ['Try again', 'Quit Waystation'], defaultId: 0, cancelId: 1 });
+  const result = await dialog.showMessageBox(mainWindow, { type: 'error', title: 'Waystation could not connect', message: redactToken(message), detail: app.isPackaged ? 'Your saved data is kept. Try again, or reinstall Waystation if this keeps happening.' : 'Your saved data is kept. Check the terminal output or docs/desktop.md for setup and recovery steps.', buttons: ['Try again', 'Quit Waystation'], defaultId: 0, cancelId: 1 });
   if (result.response === 0) {
     if (replaceWindow) {
       persistWindow();
@@ -334,6 +367,13 @@ if (!app.requestSingleInstanceLock()) {
     updateTray();
     registerBridge();
     if (process.platform !== 'win32') throw new Error('Waystation currently supports Windows.');
+    updates = attachDesktopUpdates({
+      app, autoUpdater: electronUpdater.autoUpdater, Notification, dialog, icon: stationIcon, window: () => mainWindow,
+      logFile: join(home, 'logs', 'desktop-updates.log'), onChange: () => updateTray(),
+      quitForUpdate: () => requestQuit(true).then(() => finalQuit),
+    });
+    updates.start();
+    updateTray();
     await connectStation();
   }).catch((error) => { console.error('Desktop startup failed:', redactToken(error.message)); void recover(error.message); });
 }

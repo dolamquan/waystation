@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, autostart, isRemote, type Agent } from './api.ts';
 import { useTower } from './useTower.ts';
+import { ViewBoundary } from './components/ViewBoundary.tsx';
 import { PowerOn } from './components/PowerOn.tsx';
 import { AgentCard } from './components/AgentCard.tsx';
 import { AgentDrawer } from './components/AgentDrawer.tsx';
@@ -14,7 +15,7 @@ import { Icon } from './components/Icon.tsx';
 import { AgentWorld } from './components/AgentWorld.tsx';
 import { AwayRecap } from './components/AwayRecap.tsx';
 import { NewTeamDialog } from './components/NewTeamDialog.tsx';
-import { OpsView } from './components/OpsView.tsx';
+import { OpsView, type OpsTab } from './components/OpsView.tsx';
 import { LibraryView } from './components/library/LibraryView.tsx';
 import { UpdatesBadge } from './components/library/UpdatesBadge.tsx';
 import { nestSubagents } from './crew.ts';
@@ -33,42 +34,63 @@ import { SpendBanner } from './components/SpendCapPanel.tsx';
 import { useSpendCap } from './useSpendCap.ts';
 import { isTypingTarget, stepQueue, triageQueue, type TriageItem } from './triage.ts';
 import { previewWorkspacesEnabled, workspaceAvailable } from './releaseFeatures.ts';
+import { ReviewView, useReviewInbox } from './components/review/ReviewView.tsx';
+import { MobileNav, type MenuAction, type NavItem } from './components/MobileNav.tsx';
 
 /** Loaded on first use: the terminal engine is a sizeable bundle that the station view never needs. */
 const ConsoleBoard = lazy(() => import('./components/consoles/ConsoleBoard.tsx').then((module) => ({ default: module.ConsoleBoard })));
 const ArchitectureView = lazy(() => import('./components/architecture/ArchitectureView.tsx').then(module => ({ default: module.ArchitectureView })));
+const FoundryView = lazy(() => import('./components/FoundryView.tsx').then((module) => ({ default: module.FoundryView })));
+const ResearchView = lazy(() => import('./components/research/ResearchView.tsx').then((module) => ({ default: module.ResearchView })));
 
 type Toast = { id: number; text: string; kind: 'ok' | 'error' };
 type Filter = string;
-type View = 'fleet' | 'consoles' | 'attention' | 'ops' | 'library' | 'setup' | 'history' | 'factory' | 'architecture';
+type View = 'fleet' | 'consoles' | 'research' | 'attention' | 'ops' | 'library' | 'setup' | 'history' | 'factory' | 'architecture' | 'review' | 'foundry';
 const MODE_KEY = 'waystation-mode';
 
 /** The view the operator last chose between the station and the console board. */
 function savedView(): View {
   try { return localStorage.getItem(MODE_KEY) === 'consoles' ? 'consoles' : 'fleet'; } catch { return 'fleet'; }
 }
-const VIEW_TITLE: Record<View, { crumb: string; title: string; subtitle: string }> = {
-  architecture: { crumb: 'Architecture', title: 'Build your agent architecture', subtitle: 'Define roles, connect LLM brains, and shape how your agents work together.' },
-  fleet: { crumb: 'Overview', title: 'Your workspace', subtitle: 'See your coding agents together, with each session’s available controls in one place.' },
-  factory: { crumb: 'Software factory', title: 'Your software factory', subtitle: 'A reusable crew and process, from a scoped request to a change you can trust.' },
-  consoles: { crumb: 'Console board', title: 'Console board', subtitle: 'Real Claude Code, Codex and shell terminals, side by side.' },
-  attention: { crumb: 'Needs attention', title: 'Needs attention', subtitle: 'Sessions waiting for your input or approval.' },
-  ops: { crumb: 'Usage & schedules', title: 'Usage & schedules', subtitle: 'The numbers so far, and what’s on the calendar.' },
-  library: { crumb: 'Library', title: 'The library', subtitle: 'Your shelf of skills, notes and useful tools.' },
-  setup: { crumb: 'Desktop setup', title: 'Set up your station', subtitle: 'Connect the tools you use, then make yourself at home.' },
-  history: { crumb: 'Session history', title: 'Session history', subtitle: 'Find past work, review its results, and recover interrupted conversations.' },
+const VIEW_TITLE: Record<View, { title: string; subtitle: string }> = {
+  architecture: { title: 'Architecture', subtitle: 'Define roles, connect models and shape how agents work together' },
+  fleet: { title: 'Agent overview', subtitle: 'Every coding session on this machine' },
+  factory: { title: 'Software factory', subtitle: 'From a scoped request to a checked change' },
+  consoles: { title: 'Console board', subtitle: 'Claude Code, Codex and shell terminals side by side' },
+  research: { title: 'Research', subtitle: 'Collect sources, question them and keep cited notes' },
+  attention: { title: 'Needs attention', subtitle: 'Sessions waiting for your input or approval' },
+  ops: { title: 'Usage & schedules', subtitle: 'Spend, plan limits and recurring tasks' },
+  library: { title: 'Library', subtitle: 'What you can attach to a new agent or a schedule' },
+  setup: { title: 'Set up your station', subtitle: 'Connect the tools you use' },
+  history: { title: 'Session history', subtitle: 'Your 100 most recent sessions' },
+  foundry: { title: 'Foundry', subtitle: 'Describe an idea, approve the plan, and agents build and check it' },
+  review: { title: 'Review changes', subtitle: 'What each agent changed since you last approved it' },
 };
+/** Sidebar items that open a new group: live work first, then building, then records. */
+const NAV_GROUP_STARTS: readonly string[] = ['foundry', 'ops'];
 const TOAST_MS = 4200;
 /** Views that show the approvals list, where a held tool call can take keyboard focus. */
 const APPROVAL_VIEWS: readonly View[] = ['fleet', 'attention'];
 /** Terminals and code editors keep Ctrl+K for themselves. */
 const KEY_OWNERS = '.xterm, .monaco-editor';
 const CLOCK_MS = 5000;
+const SIDEBAR_KEY = 'waystation-sidebar';
+/** Phone tab bar: where an operator is needed first, then the live work. Everything else is under More. */
+const MOBILE_TABS = ['fleet', 'attention', 'consoles'];
+
+function savedSidebarSlim(): boolean {
+  try { return localStorage.getItem(SIDEBAR_KEY) === 'slim'; } catch { return false; }
+}
 
 export function App() {
   useProviders();
   const uiTheme = useUiTheme();
   // A paired remote device has already been through the pairing screen: go straight in.
+  const [isSidebarSlim, setIsSidebarSlim] = useState(savedSidebarSlim);
+  const toggleSidebar = () => {
+    setIsSidebarSlim(!isSidebarSlim);
+    try { localStorage.setItem(SIDEBAR_KEY, isSidebarSlim ? 'full' : 'slim'); } catch { /* storage blocked: the choice lasts for this visit */ }
+  };
   const [powered, setPowered] = useState(() => Boolean(desktop()) || autostart() || isRemote());
   const tower = useTower(powered);
   const factory = useFactory(powered && previewWorkspacesEnabled);
@@ -79,11 +101,23 @@ export function App() {
   const [historicalAgent, setHistoricalAgent] = useState<Agent>();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [showNew, setShowNew] = useState(false);
+  /** The workspace folder a launch was started from, which beats the selected agent's folder. */
+  const [launchCwd, setLaunchCwd] = useState<string>();
+  const launchIn = (cwd?: string) => { setLaunchCwd(cwd); setShowNew(true); };
   const [hookConfirm, setHookConfirm] = useState<'install' | 'uninstall' | undefined>();
   const [filter, setFilter] = useState<Filter>('all');
   const [view, setView] = useState<View>(savedView);
+  const [opsTab, setOpsTab] = useState<OpsTab>();
+  // The banner opens Limits once; the sidebar opens the page on Usage.
+  useEffect(() => { if (view !== 'ops') setOpsTab(undefined); }, [view]);
   useEffect(() => { if (tower.canvasReveal) { setView('consoles'); setSelectedId(undefined); } }, [tower.canvasReveal]);
+  const reviewInbox = useReviewInbox(powered && tower.connected);
+  const [reviewAgentId, setReviewAgentId] = useState<string>();
+  /** Opens one agent's review; its drawer stays available beside it with "Open agent". */
+  const openReview = useCallback((agentId: string) => { setReviewAgentId(agentId); setView('review'); }, []);
   const [showNewTeam, setShowNewTeam] = useState(false);
+  const [teamCwd, setTeamCwd] = useState<string>();
+  const newTeamIn = (cwd?: string) => { setTeamCwd(cwd); setShowNewTeam(true); };
   const [selectedTeamId, setSelectedTeamId] = useState<string | undefined>();
   /** Teams live on the console board: its Teams sheet shows the selected team's tasks, conversation and outputs. */
   const [teamsSheetOpen, setTeamsSheetOpen] = useState(false);
@@ -96,6 +130,7 @@ export function App() {
   const [lookedAt, setLookedAt] = useState<Readonly<Record<string, number>>>({});
   const [previewRequest, setPreviewRequest] = useState<{ readonly id: string; readonly seq: number }>();
   const [showPalette, setShowPalette] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   /** The "needs you" item keyboard triage last moved to (N / Shift+N). */
   const [triageKey, setTriageKey] = useState<string>();
   const spend = useSpendCap(powered);
@@ -226,11 +261,12 @@ export function App() {
     { id: 'new-agent', group: 'Actions', label: 'New agent', run: () => setShowNew(true) },
     { id: 'new-team', group: 'Actions', label: 'New team', run: () => setShowNewTeam(true) },
     { id: 'theme', group: 'Actions', label: uiTheme.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', run: uiTheme.toggle },
-    { id: 'hooks', group: 'Actions', label: tower.hooksInstalled ? 'Manage hooks' : 'Install hooks', keywords: 'claude intercept', run: () => setHookConfirm(tower.hooksInstalled ? 'uninstall' : 'install') },
+    ...(isRemote() ? [] : [{ id: 'hooks', group: 'Actions', label: tower.hooksInstalled ? 'Manage hooks' : 'Install hooks', keywords: 'claude intercept', run: () => setHookConfirm(tower.hooksInstalled ? 'uninstall' : 'install') } satisfies PaletteCommand]),
     { id: 'spend-cap', group: 'Actions', label: 'Set the daily spend cap', keywords: 'budget cost quota limit', run: go('ops') },
     ...queue.map((item): PaletteCommand => ({ id: `triage:${item.key}`, group: 'Needs you', label: item.label, run: () => goTo(item) })),
+    ...reviewInbox.items.map((item): PaletteCommand => ({ id: `review:${item.agentId}`, group: 'Needs you', label: `Review ${item.name}`, hint: `${item.filesTouched} file(s)`, keywords: 'review diff changes code', run: () => openReview(item.agentId) })),
     ...(Object.keys(VIEW_TITLE) as View[]).filter((id) => workspaceAvailable(id) && (id !== 'setup' || desktop()))
-      .map((id): PaletteCommand => ({ id: `view:${id}`, group: 'Go to', label: VIEW_TITLE[id].crumb, run: go(id) })),
+      .map((id): PaletteCommand => ({ id: `view:${id}`, group: 'Go to', label: VIEW_TITLE[id].title, run: go(id) })),
     ...tower.agents.map((agent): PaletteCommand => ({
       id: `agent:${agent.id}`, group: 'Agents', label: agent.name, hint: `${agent.project} · ${agent.status}`,
       keywords: `${providerLabel(agent)} ${agent.model ?? ''}`, run: () => setSelectedId(agent.id),
@@ -241,74 +277,82 @@ export function App() {
   ];
   const focusedItem = queue.find((item) => item.key === triageKey);
 
+  /** Hooks edit ~/.claude on this machine; the remote gateway refuses those routes, so a paired device never sees the control. */
+  const canManageHooks = !isRemote();
+  const connectionText = tower.connected ? 'Daemon connected' : tower.authError ? 'Access token required' : 'Connecting to daemon';
+  const navItems: readonly NavItem[] = [
+    { id: 'fleet', label: 'Agent overview', short: 'Overview', icon: 'grid', count: counts.total, alwaysCount: true, active: view === 'fleet', onSelect: () => { setView('fleet'); setSelectedId(undefined); setFilter('all'); setQuery(''); } },
+    { id: 'consoles', label: 'Console board', short: 'Consoles', icon: 'terminal', count: consolesNeedingYou, alert: true, active: view === 'consoles', onSelect: () => { setView('consoles'); setSelectedId(undefined); } },
+    { id: 'attention', label: 'Needs attention', short: 'Needs you', icon: 'alert', count: counts.attention + factoryAttentionCount, alert: true, alwaysCount: true, active: view === 'attention', onSelect: () => { setView('attention'); setSelectedId(undefined); setFilter('all'); setQuery(''); } },
+    { id: 'factory', label: 'Software factory', icon: 'tower', count: factoryAttentionCount, alert: true, active: view === 'factory', onSelect: () => { setFactoryItemId(undefined); setView('factory'); setSelectedId(undefined); } },
+    { id: 'foundry', label: 'Foundry', icon: 'layers', active: view === 'foundry', onSelect: () => { setView('foundry'); setSelectedId(undefined); } },
+    { id: 'architecture', label: 'Architecture', icon: 'workflow', active: view === 'architecture', onSelect: () => { setView('architecture'); setSelectedId(undefined); } },
+    { id: 'research', label: 'Research', icon: 'search', active: view === 'research', onSelect: () => { setView('research'); setSelectedId(undefined); } },
+    { id: 'ops', label: 'Usage & schedules', icon: 'usage', active: view === 'ops', onSelect: () => { setView('ops'); setSelectedId(undefined); } },
+    { id: 'history', label: 'Session history', icon: 'history', active: view === 'history', onSelect: () => { setView('history'); setSelectedId(undefined); } },
+    { id: 'library', label: 'Library', icon: 'book', active: view === 'library', onSelect: () => { setView('library'); setSelectedId(undefined); }, extra: <UpdatesBadge /> },
+    ...(desktop() ? [{ id: 'setup', label: 'Desktop setup', icon: 'settings', active: view === 'setup', onSelect: () => setView('setup') } satisfies NavItem] : []),
+  ];
+  const menuActions: MenuAction[] = [
+    { id: 'search', label: 'Search', icon: 'search', onSelect: () => setShowPalette(true) },
+    { id: 'theme', label: uiTheme.theme === 'dark' ? 'Light theme' : 'Dark theme', icon: uiTheme.theme === 'dark' ? 'sun' : 'moon', onSelect: uiTheme.toggle },
+    ...(canManageHooks ? [{ id: 'hooks', label: tower.hooksInstalled ? 'Manage hooks' : 'Install hooks', icon: 'plug', onSelect: () => setHookConfirm(tower.hooksInstalled ? 'uninstall' : 'install') } satisfies MenuAction] : []),
+    { id: 'standby', label: 'Standby', icon: 'power', onSelect: () => { setPowered(false); setSelectedId(undefined); } },
+  ];
+
   return (
     <>
       <AnimatePresence mode="wait">
         {!powered ? (
           <PowerOn key="standby" onReady={() => setPowered(true)} />
         ) : (
-          <motion.div key="tower" className="tower workbench-content" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5 }}>
+          <motion.div key="tower" className={isSidebarSlim ? 'tower workbench-content sidebar-slim' : 'tower workbench-content'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5 }}>
             <aside className="sidebar">
-              <div className="sidebar-brand"><span className="brand-mark" aria-hidden="true" /><div>Waystation<span>Agent workspace</span></div></div>
-              <div className="workspace-label"><span className="workspace-avatar"><Icon name="terminal" size={17} /></span><div>Local workspace<small>This machine</small></div><span className={`connection-dot ${tower.connected ? 'live' : ''}`} /></div>
-              <div className="nav-label">Workspace</div>
+              <div className="sidebar-brand"><span className="brand-mark" aria-hidden="true" /><div>Waystation</div></div>
               <nav className="sidebar-nav" aria-label="Workspace">
-                <button className={view === 'fleet' ? 'nav-active' : ''} aria-current={view === 'fleet' ? 'page' : undefined} onClick={() => { setView('fleet'); setFilter('all'); setQuery(''); }}><Icon name="grid" />Agent overview<span className="nav-count">{counts.total}</span></button>
-                <button className={view === 'consoles' ? 'nav-active' : ''} aria-current={view === 'consoles' ? 'page' : undefined} onClick={() => { setView('consoles'); setSelectedId(undefined); }}><Icon name="terminal" />Console board{consolesNeedingYou > 0 && <span className="nav-count nav-alert">{consolesNeedingYou}</span>}</button>
-                <button className={!previewWorkspacesEnabled ? 'nav-coming-soon' : view === 'factory' ? 'nav-active' : ''} disabled={!previewWorkspacesEnabled} aria-label={previewWorkspacesEnabled ? undefined : 'Software factory, coming soon'} aria-current={view === 'factory' ? 'page' : undefined} title={previewWorkspacesEnabled ? undefined : 'Software factory is coming soon'} onClick={() => { setFactoryItemId(undefined); setView('factory'); setSelectedId(undefined); }}><Icon name="tower" /><span className="nav-workspace-label">Software factory</span>{!previewWorkspacesEnabled ? <span className="nav-coming-soon-note">Coming soon</span> : factoryAttentionCount > 0 && <span className="nav-count nav-alert">{factoryAttentionCount}</span>}</button>
-                <button className={!previewWorkspacesEnabled ? 'nav-coming-soon' : view === 'architecture' ? 'nav-active' : ''} disabled={!previewWorkspacesEnabled} aria-label={previewWorkspacesEnabled ? undefined : 'Architecture, coming soon'} aria-current={view === 'architecture' ? 'page' : undefined} title={previewWorkspacesEnabled ? undefined : 'Architecture is coming soon'} onClick={() => { setView('architecture'); setSelectedId(undefined); }}><Icon name="git" /><span className="nav-workspace-label">Architecture</span>{!previewWorkspacesEnabled && <span className="nav-coming-soon-note">Coming soon</span>}</button>
-                <button className={view === 'attention' ? 'nav-active' : ''} aria-current={view === 'attention' ? 'page' : undefined} onClick={() => { setView('attention'); setFilter('all'); setQuery(''); }}><Icon name="alert" />Needs attention<span className={`nav-count ${counts.attention + factoryAttentionCount ? 'nav-alert' : ''}`}>{counts.attention + factoryAttentionCount}</span></button>
-                <button className={view === 'ops' ? 'nav-active' : ''} aria-current={view === 'ops' ? 'page' : undefined} onClick={() => setView('ops')}><Icon name="activity" />Usage &amp; schedules</button>
-                <button className={view === 'history' ? 'nav-active' : ''} aria-current={view === 'history' ? 'page' : undefined} onClick={() => setView('history')}><Icon name="list" />Session history</button>
-                <button className={view === 'library' ? 'nav-active' : ''} aria-current={view === 'library' ? 'page' : undefined} onClick={() => setView('library')}><Icon name="book" />Library<UpdatesBadge /></button>
-                {desktop() && <button className={view === 'setup' ? 'nav-active' : ''} aria-current={view === 'setup' ? 'page' : undefined} onClick={() => setView('setup')}><Icon name="shield" />Desktop setup</button>}
+                {navItems.map((item) => (
+                  <button key={item.id} disabled={!workspaceAvailable(item.id)} className={[!workspaceAvailable(item.id) ? 'nav-coming-soon' : '', item.active ? 'nav-active' : '', NAV_GROUP_STARTS.includes(item.id) ? 'nav-group-start' : ''].filter(Boolean).join(' ')} aria-current={item.active ? 'page' : undefined} onClick={item.onSelect} title={!workspaceAvailable(item.id) ? item.label + ' is coming soon' : isSidebarSlim ? item.label : undefined} aria-label={!workspaceAvailable(item.id) ? item.label + ', coming soon' : isSidebarSlim ? [item.label, item.count].filter(Boolean).join(', ') : undefined}>
+                    <Icon name={item.icon} /><span className={workspaceAvailable(item.id) ? 'nav-text' : 'nav-text nav-workspace-label'}>{item.label}</span>
+                    {!workspaceAvailable(item.id) && <span className="nav-coming-soon-note">Coming soon</span>}
+                    {(item.alwaysCount || Boolean(item.count)) && <span className={`nav-count ${item.alert && item.count ? 'nav-alert' : ''}`}>{item.count ?? 0}</span>}
+                    {item.extra}
+                  </button>
+                ))}
               </nav>
               <div className="sidebar-bottom">
-                <div className="integration-card"><Icon name="link" /><strong>Connect your sessions</strong><p>Use Claude Code hooks to review tools and send instructions.</p><button onClick={() => setHookConfirm(tower.hooksInstalled ? 'uninstall' : 'install')}>{tower.hooksInstalled ? 'Manage hooks' : 'Set up hooks'}<Icon name="arrow" size={15} /></button></div>
-                <div className="sidebar-status"><span className={`connection-dot ${tower.connected ? 'live' : ''}`} />{tower.connected ? 'Daemon connected' : tower.authError ? 'Access token required' : 'Connecting to daemon'}<small>v0.1</small></div>
+                {canManageHooks && <button className={`sidebar-hooks ${tower.hooksInstalled ? '' : 'is-missing'}`} onClick={() => setHookConfirm(tower.hooksInstalled ? 'uninstall' : 'install')} title="Claude Code hooks let Waystation review tool calls and instruct existing sessions" aria-label={tower.hooksInstalled ? 'Manage hooks' : 'Install hooks'}>
+                  <Icon name="plug" /><span className="nav-text">{tower.hooksInstalled ? 'Hooks connected' : 'Install hooks'}</span>
+                </button>}
+                <div className="sidebar-status"><span className={`connection-dot ${tower.connected ? 'live' : ''}`} />{connectionText}<small>v0.1</small></div>
               </div>
             </aside>
             <div className={`main-shell ${selected ? 'shell-with-drawer' : ''}`}>
             <header className="topbar">
-              <div className="breadcrumb">Workspace<span>/</span><strong>{VIEW_TITLE[view].crumb}</strong></div>
+              <div className="topbar-brand" aria-hidden="true"><span className="brand-mark" /><span className={`connection-dot ${tower.connected ? 'live' : ''}`} /></div>
+              <button className="icon-btn sidebar-toggle" onClick={toggleSidebar} aria-expanded={!isSidebarSlim} aria-label={isSidebarSlim ? 'Expand sidebar' : 'Collapse sidebar'} title={isSidebarSlim ? 'Expand sidebar' : 'Collapse sidebar'}><Icon name="sidebar" size={16} /></button>
+              <div className="topbar-title"><h1>{VIEW_TITLE[view].title}</h1><p>{VIEW_TITLE[view].subtitle}</p></div>
               <div className="topbar-actions">
-                <button className="btn btn-small palette-trigger" onClick={() => setShowPalette(true)} title="Jump to an agent, team or action" aria-keyshortcuts="Control+K">
-                  <Icon name="search" size={15} />Search<kbd>Ctrl K</kbd>
-                </button>
-                <button
-                  className="btn btn-small"
-                  onClick={() => { setView(view === 'consoles' ? 'fleet' : 'consoles'); setSelectedId(undefined); }}
-                  title={view === 'consoles' ? 'Back to the station' : 'Switch to real terminals side by side'}
-                >
-                  <Icon name={view === 'consoles' ? 'grid' : 'terminal'} size={15} />{view === 'consoles' ? 'Station view' : 'Console view'}
-                </button>
-                <button
-                  className={`btn btn-small ${tower.hooksInstalled ? 'btn-ok' : ''}`}
-                  onClick={() => setHookConfirm(tower.hooksInstalled ? 'uninstall' : 'install')}
-                  title="Claude Code hooks let the tower intercept and instruct existing sessions"
-                >
-                  <Icon name="link" size={15} />{tower.hooksInstalled ? 'Hooks connected' : 'Install hooks'}
+                <button className="btn btn-small palette-trigger" onClick={() => setShowPalette(true)} title="Jump to an agent, team or action" aria-label="Search" aria-keyshortcuts="Control+K">
+                  <Icon name="search" size={15} /><span className="btn-label">Search</span><kbd>Ctrl K</kbd>
                 </button>
                 <button className="icon-btn theme-toggle" onClick={uiTheme.toggle} aria-label={uiTheme.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} title={uiTheme.theme === 'dark' ? 'Light theme' : 'Dark theme'}><Icon name={uiTheme.theme === 'dark' ? 'sun' : 'moon'} size={16} /></button>
                 <button className="icon-btn power-off" onClick={() => { setPowered(false); setSelectedId(undefined); }} aria-label="Power off view" title="Back to standby"><Icon name="power" size={17} /></button>
+                {(view === 'fleet' || view === 'attention') && <button className="btn btn-go topbar-new" onClick={() => setShowNew(true)}><Icon name="plus" size={16} />New agent</button>}
               </div>
             </header>
 
             <div className="dashboard-content" data-view={view}>
-              {view !== 'ops' && <SpendBanner status={spend.view?.status} onReview={() => setView('ops')} />}
-              <section className="page-heading">
-                <div><h1>{VIEW_TITLE[view].title}</h1><p>{VIEW_TITLE[view].subtitle}</p></div>
-                <div className="page-heading-tools">
-                {(view === 'fleet' || view === 'attention') && <button className="btn btn-go" onClick={() => setShowNew(true)}><Icon name="plus" size={17} />New agent</button>}
-                </div>
-              </section>
-
-              {view === 'ops' && <OpsView agents={tower.agents} onSelect={setSelectedId} defaultCwd={selected?.cwd} notify={notify} onNewAgent={() => setShowNew(true)} />}
+              {view !== 'ops' && <SpendBanner status={spend.view?.status} onReview={() => { setOpsTab('limits'); setView('ops'); }} />}
+              {view === 'ops' && <OpsView agents={tower.agents} onSelect={setSelectedId} defaultCwd={selected?.cwd} notify={notify} onNewAgent={() => setShowNew(true)} initialTab={opsTab} />}
               {view === 'setup' && <DesktopSetup onDone={() => setView('fleet')} />}
-              {view === 'library' && <LibraryView notify={notify} />}
-              {previewWorkspacesEnabled && view === 'architecture' && <Suspense fallback={<p role="status">Loading architecture workspace…</p>}><ArchitectureView agents={tower.agents} onOpenAgent={setSelectedId} /></Suspense>}
+              {view === 'review' && <ReviewView items={reviewInbox.items} agentId={reviewAgentId} onSelectAgent={setReviewAgentId} onOpenAgent={setSelectedId}
+                onRefreshInbox={() => void reviewInbox.refresh()} now={now} notify={notify} />}
+              {view === 'library' && <LibraryView agents={tower.agents} notify={notify} />}
+              {previewWorkspacesEnabled && view === 'architecture' && <Suspense fallback={<p role="status">Loading architecture workspace…</p>}><ArchitectureView agents={tower.agents} pending={tower.pending} onOpenAgent={setSelectedId} /></Suspense>}
+              {view === 'foundry' && <ViewBoundary name="Foundry"><Suspense fallback={<p role="status">Loading Foundry…</p>}><FoundryView notify={notify} /></Suspense></ViewBoundary>}
+              {view === 'research' && <Suspense fallback={<p role="status">Loading research…</p>}><ResearchView agents={tower.agents} notify={notify} onOpenAgent={setSelectedId} /></Suspense>}
               {view === 'consoles' && <Suspense fallback={<p className="console-note">Loading the console board…</p>}>
-                <ConsoleBoard defaultCwd={selected?.cwd} notify={notify} onSwitchToStation={() => setView('fleet')} agents={tower.agents} agentsReady={tower.connected && tower.snapshotReady} lastEvent={tower.lastEvent} onSelectAgent={setSelectedId} canvasReveal={tower.canvasReveal}
+                <ConsoleBoard defaultCwd={selected?.cwd} notify={notify} onSwitchToStation={() => setView('fleet')} agents={tower.agents} agentsReady={tower.connected && tower.snapshotReady} eventBatch={tower.eventBatch} onSelectAgent={setSelectedId} canvasReveal={tower.canvasReveal} pending={tower.pending}
                   teams={{ teams: tower.teams, teamLogFeed: tower.teamLogFeed, connected: tower.connected, selectedTeamId, onSelectTeam: setSelectedTeamId,
                     sheetOpen: teamsSheetOpen, onSheetOpen: setTeamsSheetOpen, onNewTeam: () => setShowNewTeam(true) }} />
               </Suspense>}
@@ -316,12 +360,12 @@ export function App() {
               {previewWorkspacesEnabled && view === 'factory' && <FactoryView data={factory.data} error={factory.error} refresh={factory.refresh} initialItemId={factoryItemId} onOpenAgent={setSelectedId} agents={tower.agents} connected={tower.connected} />}
               {previewWorkspacesEnabled && view === 'attention' && <FactoryAttention items={factory.data?.items ?? []} onOpen={id => { setFactoryItemId(id); setView('factory'); }} />}
               {(view === 'fleet' || view === 'attention') && <>
-              {view === 'fleet' && <AgentWorld agents={tower.agents} teams={tower.teams} onOpenTeam={openTeamOnBoard} selectedId={selectedId} connected={tower.connected} authError={tower.authError} onSelect={setSelectedId} onLaunch={() => setShowNew(true)} pending={tower.pending} notify={notify} ready={ready} onLook={lookAt} />}
+              {view === 'fleet' && <AgentWorld agents={tower.agents} teams={tower.teams} onOpenTeam={openTeamOnBoard} selectedId={selectedId} connected={tower.connected} authError={tower.authError} onSelect={setSelectedId} onLaunch={launchIn} onNewTeam={newTeamIn} pending={tower.pending} notify={notify} ready={ready} onLook={lookAt} />}
 
               {view === 'fleet' && tower.connected && <AwayRecap agents={tower.agents} pending={tower.pending} now={now} onSelect={setSelectedId} />}
               <section className="metric-grid fleet-metrics" aria-label="Fleet summary">
                 <div className="metric"><div className="metric-label">Total agents<Icon name="grid" /></div><div className="metric-value">{counts.total}</div><div className="metric-note">Across your local workspace</div></div>
-                <div className="metric"><div className="metric-label">Working now<Icon name="activity" /></div><div className="metric-value">{counts.busy}<span className="metric-indicator"><span className="connection-dot live" />{counts.busy ? 'Active' : 'Quiet'}</span></div><div className="metric-note">Agents currently on a task</div></div>
+                <div className={`metric ${counts.busy ? 'metric-lit' : ''}`}><div className="metric-label">Working now<Icon name="activity" /></div><div className="metric-value">{counts.busy}</div><div className="metric-note">Agents currently on a task</div></div>
                 <button className={`metric metric-button ${counts.waiting ? 'metric-attention' : ''}`} onClick={() => { setView('attention'); setFilter('all'); setQuery(''); }}><div className="metric-label">Pending approvals<Icon name="alert" /></div><div className="metric-value">{counts.waiting}</div><div className="metric-note">{counts.waiting ? 'Tool calls waiting for your review' : 'No tool calls waiting for review'}<Icon name="arrow" size={14} /></div></button>
                 <div className="metric"><div className="metric-label">With control<Icon name="shield" /></div><div className="metric-value">{counts.controlled}</div><div className="metric-note">Managed or connected through hooks</div></div>
               </section>
@@ -330,7 +374,7 @@ export function App() {
             <ContentionPanel contention={tower.contention} agents={tower.agents} now={now} notify={notify} onSelect={setSelectedId} focusedPath={focusedItem?.path} />
 
             <section className="fleet-section" aria-label="Agents">
-            <div className="section-heading"><div><h2>{view === 'fleet' ? 'Your agents' : 'Waiting agents'}<span className="section-count">{agents.length}</span></h2><p>Select a session to view its activity and available actions.</p></div><span className="live-label"><span className={`connection-dot ${tower.connected ? 'live' : ''}`} />{tower.connected ? 'Updating live' : tower.authError ? 'Authentication needed' : 'Reconnecting'}</span></div>
+            <div className="section-heading"><div><h2>{view === 'fleet' ? 'Your agents' : 'Waiting agents'}<span className="section-count">{agents.length}</span></h2></div><span className="live-label"><span className={`connection-dot ${tower.connected ? 'live' : ''}`} />{tower.connected ? 'Updating live' : tower.authError ? 'Authentication needed' : 'Reconnecting'}</span></div>
             <div className="fleet-toolbar">
             <nav className="filters" aria-label="Filter agents">
               {[['all', 'All'], ...providers].map(([f, label]) => (
@@ -365,9 +409,10 @@ export function App() {
             </main>
             </section>
             </>}
-            <footer className="dashboard-footer"><span><Icon name="shield" size={14} />Running on your machine</span><span>Waystation</span></footer>
             </div>
             </div>
+
+            <MobileNav items={navItems} tabIds={MOBILE_TABS} actions={menuActions} status={connectionText} isOpen={menuOpen} onOpenChange={setMenuOpen} />
 
             <AnimatePresence>
               {selected && (
@@ -376,13 +421,14 @@ export function App() {
                   agent={selected}
                   agents={tower.agents}
                   hooksInstalled={tower.hooksInstalled}
-                  lastEvent={tower.lastEvent}
+                  eventBatch={tower.eventBatch}
                   now={now}
                   onClose={() => { setSelectedId(undefined); setPreviewRequest(undefined); }}
                   onSelect={setSelectedId}
                   notify={notify}
                   pending={tower.pending}
                   previewRequest={previewRequest?.id === selected.id ? previewRequest.seq : undefined}
+                  onOpenReview={openReview}
                 />
               )}
             </AnimatePresence>
@@ -392,10 +438,10 @@ export function App() {
 
       <AnimatePresence>
         {showNew && (
-          <NewAgentDialog defaultCwd={selected?.cwd} onClose={() => setShowNew(false)} onLaunched={setSelectedId} notify={notify} />
+          <NewAgentDialog defaultCwd={launchCwd ?? selected?.cwd} onClose={() => { setShowNew(false); setLaunchCwd(undefined); }} onLaunched={setSelectedId} notify={notify} />
         )}
         {showNewTeam && (
-          <NewTeamDialog defaultCwd={selected?.cwd} onClose={() => setShowNewTeam(false)} onCreated={(team) => openTeamOnBoard(team.id)} notify={notify} />
+          <NewTeamDialog defaultCwd={teamCwd ?? selected?.cwd} onClose={() => { setShowNewTeam(false); setTeamCwd(undefined); }} onCreated={(team) => openTeamOnBoard(team.id)} notify={notify} />
         )}
         {showPalette && <CommandPalette key="palette" commands={paletteCommands} onClose={() => setShowPalette(false)} />}
         {hookConfirm && (

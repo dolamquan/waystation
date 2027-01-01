@@ -14,10 +14,12 @@ export function EditableName({ value, label, className, onRename }: {
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
+  /** The name when the box opened: if it changes elsewhere meanwhile, leaving an untouched box must not undo that. */
+  const [opened, setOpened] = useState(value);
   const finish = (save: boolean) => {
     setEditing(false);
     const next = draft.trim();
-    if (save && next && next !== value) void Promise.resolve(onRename(next)).catch(() => { /* the caller reports failures */ });
+    if (save && next && next !== opened && next !== value) void Promise.resolve(onRename(next)).catch(() => { /* the caller reports failures */ });
   };
   const handleKey = (event: KeyboardEvent<HTMLInputElement>) => {
     event.stopPropagation();
@@ -30,7 +32,7 @@ export function EditableName({ value, label, className, onRename }: {
       onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} />;
   }
   return <button type="button" className={['tile-name', className].filter(Boolean).join(' ')} title="Click to rename"
-    aria-label={`${value}. Click to rename`} onClick={() => { setDraft(value); setEditing(true); }} onDoubleClick={(event) => event.stopPropagation()}>
+    aria-label={`${value}. Click to rename`} onClick={() => { setDraft(value); setOpened(value); setEditing(true); }} onDoubleClick={(event) => event.stopPropagation()}>
     {value}
   </button>;
 }

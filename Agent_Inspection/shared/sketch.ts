@@ -5,6 +5,8 @@
  * untrusted input: imported files, agent edits and stored records all pass through parsePlanning.
  */
 
+import { firstLine } from './richText.ts';
+
 export interface SketchPoint { readonly x: number; readonly y: number }
 export interface SketchRect extends SketchPoint { readonly width: number; readonly height: number }
 
@@ -153,7 +155,8 @@ export function drawingNode(kind: 'draw' | 'arrow', points: readonly SketchPoint
 
 /** How an object is named in briefs and agent responses. */
 export function objectName(node: PlanningNode): string {
-  const label = node.text.trim().split('\n')[0]?.slice(0, 80);
+  const formatted = node.kind === 'note' || node.kind === 'text' || node.kind === 'shape';
+  const label = (formatted ? firstLine(node.text) : node.text.trim().split('\n')[0] ?? '').slice(0, 80);
   if (node.kind === 'component') return label || sketchEntry(node.variant!).label;
   return label || node.kind;
 }

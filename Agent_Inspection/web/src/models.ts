@@ -8,8 +8,12 @@ export interface ModelOption {
 
 /** Suggestions only: the model field also accepts any other name the vendor's CLI knows. */
 export const MODEL_SUGGESTIONS: Readonly<Record<Vendor, readonly ModelOption[]>> = {
-  copilot: [], // Populated from the signed-in account's model list by ModelPicker.
+  copilot: [], // Only the signed-in account knows; see useModelOptions.
+  // Shown until the signed-in Claude Code reports its own list, and when it cannot.
   claude: [
+    { id: 'claude-opus-5-6', label: 'Opus 5.6' },
+    { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
+    { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
     { id: 'claude-opus-5-5', label: 'Opus 5.5' },
     { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
     { id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5' },

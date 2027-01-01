@@ -5,6 +5,9 @@ import type { ManagedLaunch } from '../managed/types.ts';
 import type { TowerStore } from '../store/db.ts';
 import type { SessionRecord, SessionView } from './types.ts';
 
+/** Session history shows this many sessions, newest first. Older ones stay saved. */
+export const RECENT_SESSION_LIMIT = 100;
+
 /** Durable metadata and events are separate from the live fleet. History never launches work on startup. */
 export class SessionHistory {
   private records = new Map<string, SessionRecord>();
@@ -20,15 +23,19 @@ export class SessionHistory {
   remember(agent: Agent): void {
     if (!agent.sessionId && agent.tier !== 'A' && !agent.observation) return;
     const previous = this.get(agent.id);
-    this.save({ ...previous, id: agent.id, agent: { ...agent, name: redact(agent.name), currentActivity: agent.currentActivity ? redact(agent.currentActivity) : undefined },
-      updatedAt: agent.lastEventAt ?? agent.startedAt ?? Date.now(), state: agent.status === 'stopped' ? agent.lastError ? 'interrupted' : 'finished' : 'active' });
+    const next: SessionRecord = { ...previous, id: agent.id, agent: { ...agent, name: redact(agent.name), currentActivity: agent.currentActivity ? redact(agent.currentActivity) : undefined },
+      updatedAt: agent.lastEventAt ?? agent.startedAt ?? Date.now(), state: agent.status === 'stopped' ? agent.lastError ? 'interrupted' : 'finished' : 'active' };
+    // Every fleet change re-syncs every agent; only write the ones that actually changed.
+    if (previous && JSON.stringify(previous) === JSON.stringify(next)) return;
+    this.save(next);
   }
   rememberLaunch(agentId: string, launch: ManagedLaunch, loadout?: unknown): void {
     const record = this.get(agentId);
     if (!record) return;
-    const { vendor, cwd, name, model, appendSystemPrompt, writeRoot } = launch;
+    // toolPolicy included: resuming from history must not lift an agent's tool limits.
+    const { vendor, cwd, name, model, appendSystemPrompt, writeRoot, toolPolicy } = launch;
     this.save({ ...record, originalRequest: record.launch ? record.originalRequest ?? redact(launch.prompt) : redact(launch.prompt),
-      launch: { vendor, cwd, name, model, appendSystemPrompt, writeRoot }, loadout });
+      launch: { vendor, cwd, name, model, appendSystemPrompt, writeRoot, ...(toolPolicy ? { toolPolicy } : {}) }, loadout });
   }
   event(event: AgentEvent): void {
     const record = this.get(event.agentId);
@@ -54,10 +61,12 @@ export class SessionHistory {
       this.save({ ...record, state: record.agent.tier === 'A' && ['busy', 'waiting'].includes(record.agent.status) ? 'interrupted' : 'finished' });
     }
   }
-  list(liveAgents: readonly Agent[], query = '', project = '', state = ''): SessionView[] {
+  /** Every session unless `limit` is given. The limit picks the newest first, then the filters narrow those. */
+  list(liveAgents: readonly Agent[], query = '', project = '', state = '', limit?: number): SessionView[] {
     const live = new Map(liveAgents.map(agent => [agent.id, agent]));
     const needle = query.trim().toLowerCase();
-    return [...this.records.values()].map(record => {
+    const newest = [...this.records.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
+    return newest.map(record => {
       const current = live.get(record.id);
       const active = current !== undefined && current.status !== 'stopped';
       const sameConversation = record.agent.sessionId && liveAgents.find(agent => agent.vendor === record.agent.vendor && agent.sessionId === record.agent.sessionId && agent.status !== 'stopped');
@@ -72,8 +81,7 @@ export class SessionHistory {
       return { ...record, state: active ? 'active' as const : record.state, live: active, canResume: !reason, resumeBlockedReason: reason };
     }).filter(record => (!project || record.agent.cwd === project)
       && (!state || record.state === state)
-      && (!needle || `${record.agent.providerLabel ?? record.agent.vendor} ${record.agent.name} ${record.agent.project} ${record.agent.cwd ?? ''} ${record.originalRequest ?? ''} ${record.latestResult ?? ''}`.toLowerCase().includes(needle)))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+      && (!needle || `${record.agent.providerLabel ?? record.agent.vendor} ${record.agent.name} ${record.agent.project} ${record.agent.cwd ?? ''} ${record.originalRequest ?? ''} ${record.latestResult ?? ''}`.toLowerCase().includes(needle)));
   }
   archivedAgent(id: string): Agent | undefined {
     const record = this.get(id);

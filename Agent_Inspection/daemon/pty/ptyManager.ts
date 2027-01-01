@@ -6,10 +6,13 @@ import {
   ConsoleInputError, SESSION_ID, isConsoleKind,
   type ConsoleAttention, type ConsoleInfo, type ConsoleKind, type ConsoleServerMessage, type PtyHandle, type PtySpawn, type SavedConsoleSpec,
 } from './types.ts';
+import { attentionAfterInput, readCodexSignals } from './codexSignals.ts';
+import { CODEX_TERMINAL_FLAGS } from '../managed/cliCommands.ts';
 import type { ConsoleStore } from './consoleStore.ts';
+import { DEFAULT_CONSOLE_LIMIT } from './consoleLimit.ts';
 
-/** Running consoles at once; each one is a live process. */
-export const MAX_RUNNING_CONSOLES = 12;
+/** Default running consoles at once; each one is a live process. The operator can change it (see consoleLimit.ts). */
+export const MAX_RUNNING_CONSOLES = DEFAULT_CONSOLE_LIMIT;
 /** Output kept per console so a reloaded page can repaint the screen. */
 export const SCROLLBACK_CHARS = 200_000;
 export const DEFAULT_COLS = 100;
@@ -22,18 +25,40 @@ const MAX_NAME_CHARS = 60;
 const MAX_INPUT_CHARS = 64 * 1024;
 /** Variables the daemon uses to talk to its own agents; a console never inherits them. */
 const PRIVATE_ENV_PREFIXES = ['WAYSTATION_', 'AGENT_TOWER_'];
+/**
+ * Colour switches a console never inherits. A daemon started from a non-interactive shell (an agent's shell
+ * tool, CI, a script) often carries NO_COLOR=1 or FORCE_COLOR=0, but a console is a real colour xterm: passing
+ * them on would leave Claude Code, Codex and the shell without colour.
+ */
+const COLOUR_OFF_ENV = new Set(['NO_COLOR', 'NODE_DISABLE_COLORS']);
+const isColourOff = (key: string, value: string): boolean => {
+  const name = key.toUpperCase();
+  return COLOUR_OFF_ENV.has(name) || (name === 'FORCE_COLOR' && /^(0|false)$/i.test(value.trim()));
+};
 const UNC_PATH = /^[\\/]{2}/;
 const KIND_LABEL: Readonly<Record<ConsoleKind, string>> = { claude: 'Claude Code', codex: 'Codex', shell: 'Shell' };
 
+const CODEX_FLAGS = CODEX_TERMINAL_FLAGS.join(' ');
+
+/** Fixed text for a new console. */
+const START: Readonly<Record<ConsoleKind, string>> = { claude: 'claude', codex: `codex ${CODEX_FLAGS}`, shell: '' };
+
 /** Fixed text for bringing a saved console back; never built from anything the operator typed. */
-const RESUME_LATEST: Readonly<Record<ConsoleKind, string>> = { claude: 'claude --continue', codex: 'codex resume --last', shell: '' };
+const RESUME_LATEST: Readonly<Record<ConsoleKind, string>> = { claude: 'claude --continue', codex: `codex resume ${CODEX_FLAGS} --last`, shell: '' };
 
 /** Resumes one known session. The id is checked against SESSION_ID (hex and dashes), so it cannot carry shell syntax. */
 function resumeSession(kind: ConsoleKind, sessionId: string): string {
   if (!SESSION_ID.test(sessionId)) throw new ConsoleInputError('That saved session id is not valid.');
   if (kind === 'claude') return `claude --resume ${sessionId}`;
-  if (kind === 'codex') return `codex resume ${sessionId}`;
+  if (kind === 'codex') return `codex resume ${CODEX_FLAGS} ${sessionId}`;
   return '';
+}
+
+/** A new Claude Code session under an id Waystation chose, so it can be gated before its first tool call. */
+function freshSession(kind: ConsoleKind, sessionId: string): string {
+  if (kind !== 'claude') throw new ConsoleInputError('Only Claude Code consoles can start with a chosen session.');
+  if (!SESSION_ID.test(sessionId)) throw new ConsoleInputError('That session id is not valid.');
+  return `claude --session-id ${sessionId}`;
 }
 
 /**
@@ -52,9 +77,9 @@ export interface CommandLine {
  * Fixed command lines. The console's kind picks one of three known commands, so nothing the operator types
  * ever becomes part of the launch. The shell stays open if the agent CLI exits or is not installed.
  */
-export function commandLineFor(kind: ConsoleKind, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, resume: ResumeMode = false): CommandLine {
+export function commandLineFor(kind: ConsoleKind, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, resume: ResumeMode = false, newSession?: string): CommandLine {
   // A shell has nothing to continue.
-  const command = typeof resume === 'string' ? resumeSession(kind, resume) : resume ? RESUME_LATEST[kind] : kind;
+  const command = newSession ? freshSession(kind, newSession) : typeof resume === 'string' ? resumeSession(kind, resume) : resume ? RESUME_LATEST[kind] : START[kind];
   if (platform === 'win32') {
     return { file: 'powershell.exe', args: kind === 'shell' ? ['-NoLogo'] : ['-NoLogo', '-NoExit', '-Command', command] };
   }
@@ -67,6 +92,7 @@ export function consoleEnv(base: NodeJS.ProcessEnv = process.env): Record<string
   for (const [key, value] of Object.entries(base)) {
     // Windows treats variable names case-insensitively, so the prefix match must too.
     if (typeof value !== 'string' || PRIVATE_ENV_PREFIXES.some((prefix) => key.toUpperCase().startsWith(prefix))) continue;
+    if (isColourOff(key, value)) continue;
     env[key] = value;
   }
   return { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
@@ -79,7 +105,13 @@ interface Entry {
   info: ConsoleInfo;
   readonly handle: PtyHandle;
   scrollback: string;
+  /** The start of a Codex notification whose end has not been printed yet. */
+  signalCarry: string;
   readonly listeners: Set<(message: ConsoleServerMessage) => void>;
+  /** The pseudo-terminal's current grid, told to each viewer so they all draw the same layout. */
+  size: { readonly cols: number; readonly rows: number };
+  /** Viewers on this machine. While any is open, it alone sets the size; remote devices follow it. */
+  localViewers: number;
   /** False for consoles started from a one-time launcher ticket: restoring them later would run a stale ticket. */
   readonly restorable: boolean;
   readonly onExit?: (() => void) | undefined;
@@ -168,7 +200,13 @@ export class PtyManager extends EventEmitter {
   /** Specs from the previous run, offered to the operator but never launched on their own. */
   private readonly saved = new Map<string, SavedConsoleSpec>();
 
-  constructor(private readonly spawn: PtySpawn, private readonly now: () => number = Date.now, private readonly store?: ConsoleStore) {
+  constructor(
+    private readonly spawn: PtySpawn,
+    private readonly now: () => number = Date.now,
+    private readonly store?: ConsoleStore,
+    /** Read on every launch, so a changed setting applies without a restart. */
+    private readonly maxRunning: () => number = () => MAX_RUNNING_CONSOLES,
+  ) {
     super();
     for (const spec of store?.load() ?? []) this.saved.set(spec.id, spec);
   }
@@ -181,8 +219,15 @@ export class PtyManager extends EventEmitter {
     return this.entries.get(id)?.info;
   }
 
-  create(raw: unknown): Promise<ConsoleInfo> {
-    return this.launch(validateCreate(raw), undefined);
+  /**
+   * `newSessionId` (never from a request body) starts Claude Code under that session id and links the console to
+   * its agent from the start; review mode uses it to gate the session before its first tool call.
+   */
+  create(raw: unknown, options: { readonly newSessionId?: string } = {}): Promise<ConsoleInfo> {
+    const request = validateCreate(raw);
+    if (!options.newSessionId) return this.launch(request, undefined);
+    const { file, args } = commandLineFor(request.kind, process.platform, process.env, false, options.newSessionId);
+    return this.start({ ...request, file, args, restorable: true, sessionId: options.newSessionId, agentId: `${request.kind}:${options.newSessionId}` }, undefined);
   }
 
   /**
@@ -253,7 +298,10 @@ export class PtyManager extends EventEmitter {
   private async start(request: Launch, saved: SavedConsoleSpec | undefined): Promise<ConsoleInfo> {
     if (this.closed) throw new ConsoleInputError('Waystation is shutting down.');
     const running = this.list().filter((info) => info.state === 'running').length;
-    if (running + this.starting >= MAX_RUNNING_CONSOLES) throw new ConsoleInputError(`At most ${MAX_RUNNING_CONSOLES} consoles can run at once. Close one first.`);
+    const limit = this.maxRunning();
+    if (running + this.starting >= limit) {
+      throw new ConsoleInputError(`At most ${limit} consoles can run at once. Close one first, or raise the limit under Usage & schedules.`);
+    }
     const { file, args } = request;
     this.starting += 1;
     let handle: PtyHandle;
@@ -283,13 +331,19 @@ export class PtyManager extends EventEmitter {
       },
       handle,
       scrollback: '',
+      signalCarry: '',
       listeners: new Set(),
+      size: { cols: request.cols, rows: request.rows },
+      localViewers: 0,
       restorable: request.restorable,
       onExit: request.onExit,
       ...(request.sessionId ? { sessionId: request.sessionId } : {}),
     };
     this.entries.set(entry.info.id, entry);
-    handle.onData((data) => this.output(entry, data));
+    handle.onData((data) => {
+      this.output(entry, data);
+      if (entry.info.kind === 'codex') this.readSignals(entry, data);
+    });
     handle.onExit((code) => this.exited(entry, code));
     this.persist();
     this.emit('changed', this.list());
@@ -297,23 +351,51 @@ export class PtyManager extends EventEmitter {
   }
 
   /** Replays what the console has printed so far, then streams new output until `unsubscribe` is called. */
-  subscribe(id: string, listener: (message: ConsoleServerMessage) => void): { readonly replay: string; readonly unsubscribe: () => void } | undefined {
+  subscribe(id: string, listener: (message: ConsoleServerMessage) => void, options: { readonly remote?: boolean } = {}): { readonly replay: string; readonly size: { readonly cols: number; readonly rows: number }; readonly unsubscribe: () => void } | undefined {
     const entry = this.entries.get(id);
     if (!entry) return undefined;
     entry.listeners.add(listener);
-    return { replay: entry.scrollback, unsubscribe: () => { entry.listeners.delete(listener); } };
+    const local = !options.remote;
+    if (local) entry.localViewers += 1;
+    let subscribed = true;
+    return {
+      replay: entry.scrollback,
+      size: entry.size,
+      unsubscribe: () => {
+        if (!subscribed) return;
+        subscribed = false;
+        entry.listeners.delete(listener);
+        if (local) entry.localViewers -= 1;
+      },
+    };
   }
 
   write(id: string, data: string): void {
     const entry = this.entries.get(id);
     if (!entry || entry.info.state !== 'running' || data.length > MAX_INPUT_CHARS) return;
     entry.handle.write(data);
+    if (entry.info.kind === 'codex') this.setAttention(id, attentionAfterInput(entry.info.attention, data));
   }
 
-  resize(id: string, cols: unknown, rows: unknown): void {
+  private readSignals(entry: Entry, data: string): void {
+    const { attention, carry } = readCodexSignals(entry.signalCarry, data);
+    entry.signalCarry = carry;
+    if (attention) this.setAttention(entry.info.id, attention);
+  }
+
+  /**
+   * Resizes the pseudo-terminal and tells every viewer the new grid. A remote device's request is ignored while this
+   * machine has the console open, so using a phone or tablet never reshapes the console on the desktop.
+   */
+  resize(id: string, cols: unknown, rows: unknown, options: { readonly remote?: boolean } = {}): void {
     const entry = this.entries.get(id);
     if (!entry || entry.info.state !== 'running') return;
-    entry.handle.resize(clamp(cols, MIN_COLS, MAX_COLS, DEFAULT_COLS), clamp(rows, MIN_ROWS, MAX_ROWS, DEFAULT_ROWS));
+    if (options.remote && entry.localViewers > 0) return;
+    const size = { cols: clamp(cols, MIN_COLS, MAX_COLS, DEFAULT_COLS), rows: clamp(rows, MIN_ROWS, MAX_ROWS, DEFAULT_ROWS) };
+    if (size.cols === entry.size.cols && size.rows === entry.size.rows) return;
+    entry.size = size;
+    entry.handle.resize(size.cols, size.rows);
+    for (const listener of entry.listeners) listener({ type: 'size', ...size });
   }
 
   /** What the console has printed (raw, capped at SCROLLBACK_CHARS); a handoff brief quotes its tail. */
@@ -327,10 +409,10 @@ export class PtyManager extends EventEmitter {
     return entry?.info.state === 'running' ? entry.handle.pid : undefined;
   }
 
-  /** Records what the console's CLI reported through its hooks (Claude Code only); undefined clears it. */
+  /** Records what the console's CLI reported through its hooks (Claude Code) or notifications (Codex); undefined clears it. */
   setAttention(id: string, value: ConsoleAttention | undefined): void {
     const entry = this.entries.get(id);
-    if (!entry || entry.info.kind !== 'claude' || entry.info.state !== 'running' || entry.info.attention === value) return;
+    if (!entry || entry.info.kind === 'shell' || entry.info.state !== 'running' || entry.info.attention === value) return;
     const { attention: _previous, ...rest } = entry.info;
     entry.info = value ? { ...rest, attention: value } : rest;
     this.emit('changed', this.list());
@@ -364,11 +446,18 @@ export class PtyManager extends EventEmitter {
     return true;
   }
 
+  /** Announces 'closing' right away: Windows can take seconds to report that the process has exited. */
+  private end(entry: Entry): void {
+    if (entry.info.state !== 'running') return;
+    entry.handle.kill();
+    this.emit('closing', entry.info);
+  }
+
   /** Ends a running console's process. It stays listed, as exited, until dismissed. */
   kill(id: string): boolean {
     const entry = this.entries.get(id);
     if (!entry) return false;
-    if (entry.info.state === 'running') entry.handle.kill();
+    this.end(entry);
     return true;
   }
 
@@ -376,7 +465,7 @@ export class PtyManager extends EventEmitter {
   dismiss(id: string): boolean {
     const entry = this.entries.get(id);
     if (!entry) return false;
-    if (entry.info.state === 'running') entry.handle.kill();
+    this.end(entry);
     this.release(entry);
     this.entries.delete(id);
     this.persist();

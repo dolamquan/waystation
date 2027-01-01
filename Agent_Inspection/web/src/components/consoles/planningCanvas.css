@@ -9,7 +9,7 @@
 .planning-top-actions button, .planning-selection button, .planning-share button, .planning-ask-board, .planning-empty button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 6px 11px; border: 1px solid var(--console-line); border-radius: 7px; background: var(--deep); color: var(--console-text); font: inherit; font-size: 12px; cursor: pointer; }
 .planning-top-actions button:hover:not(:disabled), .planning-selection button:hover, .planning-share button:hover, .planning-ask-board:hover, .planning-empty button:hover { background: var(--deep-2); }
 .planning-top-actions button:disabled { opacity: .4; cursor: default; }
-.planning-top-actions svg, .planning-palette svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.planning-top-actions svg, .planning-palette svg { width: 19px; height: 19px; }
 .planning-palette { position: absolute; top: 50%; left: 14px; transform: translateY(-50%); z-index: 11000; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px; border: 1px solid var(--deep-line); border-radius: 12px; background: var(--deep); }
 .planning-palette button { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--faint); cursor: pointer; }
 .planning-palette button:hover { background: var(--deep-2); color: var(--on-deep); }
@@ -31,11 +31,14 @@
 .planning-node textarea::selection, .planning-image-caption::selection { background: var(--deep-2); color: var(--on-deep); }
 .planning-node-resize { position: absolute; bottom: 1px; right: 1px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: inherit; cursor: nwse-resize; touch-action: none; }
 .planning-shape { border: 1px solid var(--planning-shape-ink); background: var(--planning-shape); color: var(--planning-shape-ink); border-radius: 12px; box-shadow: none; }
-.planning-shape textarea { text-align: center; }
+.planning-node > .rich-text { flex: 1; min-height: 0; overflow: auto; padding: 6px 18px 20px; font-size: 20px; line-height: 1.4; touch-action: auto; cursor: text; }
+.planning-node .rich-content ::selection { background: var(--deep-2); color: var(--on-deep); }
+.planning-format { position: absolute; z-index: 11002; }
+.planning-shape > .rich-text { text-align: center; }
 .planning-text { box-shadow: none; background: transparent; color: var(--planning-paper); }
 .planning-text .planning-node-handle { opacity: 0; }
 .planning-text:hover .planning-node-handle, .planning-text.planning-node-selected .planning-node-handle { opacity: .8; }
-.planning-text textarea { padding: 0 12px 12px; font-size: 24px; font-weight: 600; }
+.planning-text > .rich-text { padding: 0 12px 12px; font-size: 24px; font-weight: 500; }
 .planning-image { overflow: hidden; background: var(--deep); color: var(--on-deep); border-radius: 8px; }
 .planning-image .planning-node-handle { position: absolute; top: 0; left: 0; right: 0; z-index: 1; background: var(--deep); opacity: 0; }
 .planning-image:hover .planning-node-handle, .planning-image.planning-node-selected .planning-node-handle { opacity: 1; }
@@ -45,6 +48,9 @@
 .planning-stroke-hit { pointer-events: stroke; cursor: move; touch-action: none; }
 .planning-stroke-selected { filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--shadow-ink) 40%, transparent)); }
 .planning-create-surface { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 10000; touch-action: none; cursor: crosshair; }
+/* On an iPad a pen held still must draw, not select text or open the press-and-hold menu. */
+.planning-create-surface { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.planning-ink { pointer-events: none; }
 .planning-pan-surface { cursor: grab; }
 .canvas-stage-panning .planning-pan-surface { cursor: grabbing; }
 .planning-selection { position: absolute; top: 83px; right: 18px; z-index: 11000; display: flex; align-items: center; gap: 5px; padding: 5px; border: 1px solid var(--console-line); border-radius: 9px; background: var(--deep); }

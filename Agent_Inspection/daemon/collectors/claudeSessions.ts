@@ -91,6 +91,8 @@ export class ClaudeSessionsCollector {
   private sessions = new Map<string, SessionState>();
   private timer: NodeJS.Timeout | undefined;
   private scanning = false;
+  /** Sessions whose last hook event was a permission prompt or question. */
+  private readonly asking = new Set<string>();
   /** Subagents of every live Claude agent (observed, hooked or tower-managed), polled on the same cadence. */
   private readonly subagents: SubagentCollector;
 
@@ -131,6 +133,15 @@ export class ClaudeSessionsCollector {
     state.lastEventAt = event.ts;
   }
 
+  /** Reported by the hooks: the session stopped on a prompt for the operator, or moved on from it. */
+  noteAsking(sessionId: string, asking: boolean): void {
+    if (this.asking.has(sessionId) === asking) return;
+    if (asking) this.asking.add(sessionId); else this.asking.delete(sessionId);
+    const file = this.sessionFileFor(sessionId);
+    // Not while the session is unknown or managed here: the next scan decides whether it is listed.
+    if (file && this.sessions.has(sessionId)) this.deps.registry.upsert(CLAUDE_SOURCE, this.toAgent(file));
+  }
+
   async scan(): Promise<void> {
     if (this.scanning) return;
     this.scanning = true;
@@ -142,6 +153,7 @@ export class ClaudeSessionsCollector {
       await Promise.all(live.map((file) => this.refreshTranscript(file)));
       const liveIds = new Set(live.map((file) => file.sessionId));
       this.sessions = new Map([...this.sessions].filter(([id]) => liveIds.has(id)));
+      for (const file of files) if (!liveIds.has(file.sessionId) || file.status === 'idle' || file.status === 'waiting') this.asking.delete(file.sessionId);
       this.deps.registry.replaceSource(CLAUDE_SOURCE, live.map((file) => this.toAgent(file)));
     } catch (error) {
       console.error('[claude-sessions] scan failed:', (error as Error).message);
@@ -215,7 +227,9 @@ export class ClaudeSessionsCollector {
   private toAgent(file: ClaudeSessionFile): Agent {
     const state = this.sessions.get(file.sessionId);
     const hooked = this.deps.hooksInstalled();
-    const status: AgentStatus = file.status === 'busy' ? 'busy' : file.status === 'idle' ? 'idle' : 'unknown';
+    // Refusing a prompt sends no hook event, but the session then goes idle, which ends the wait.
+    const asking = file.status === 'waiting' || (this.asking.has(file.sessionId) && file.status !== 'idle');
+    const status: AgentStatus = asking ? 'waiting' : file.status === 'busy' ? 'busy' : file.status === 'idle' ? 'idle' : 'unknown';
     const where = file.entrypoint?.includes('vscode') ? 'VS Code' : file.entrypoint ?? 'terminal';
     const terminalConnected = file.kind === 'interactive' && file.entrypoint === 'cli'
       && this.deps.terminalConnected?.(file.sessionId, file.pid) === true;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import { openView, mockAppShell } from './verify-fixtures.mjs';
 
 // Uses the actual application shell with mocked agent transport; backend persistence has integration tests.
 const captures = resolve(import.meta.dirname, '../.impeccable/session-workflows');
@@ -67,16 +68,17 @@ try {
     await route.fulfill({ json });
   });
   const url = 'http://127.0.0.1:5173/#token=0123456789abcdef0123456789abcdef&autostart=1';
+  await mockAppShell(page);
   await page.goto(url);
   await page.getByText('Daemon connected', { exact: false }).waitFor();
-  await page.getByRole('button', { name: 'Session history', exact: true }).click();
+  await openView(page, 'Session history');
   await page.getByRole('heading', { name: 'Database migration', exact: true }).waitFor();
   const search = page.getByRole('textbox', { name: 'Search session history' });
   await search.fill('keyboard');
-  assert.equal(await page.locator('.history-row').count(), 1);
+  assert.equal(await page.locator('.history-card').count(), 1);
   await search.fill('');
   await page.getByLabel('Project', { exact: true }).selectOption('C:/Projects/Gamma');
-  assert.equal(await page.locator('.history-row').count(), 1);
+  assert.equal(await page.locator('.history-card').count(), 1);
   await page.getByLabel('Project', { exact: true }).selectOption('');
   await page.screenshot({ path: resolve(captures, 'history-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -84,7 +86,7 @@ try {
   await page.screenshot({ path: resolve(captures, 'history-mobile.png'), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole('button', { name: 'Show interrupted', exact: true }).click();
-  assert.equal(await page.locator('.history-row').count(), 1);
+  assert.equal(await page.locator('.history-card').count(), 1);
   await page.getByRole('button', { name: 'Resume conversation', exact: true }).click();
   await page.getByRole('button', { name: 'Review delivery', exact: true }).waitFor();
   assert.equal(messages.find(message => message.id === 'review-1').state, 'review');
@@ -92,8 +94,8 @@ try {
   await page.getByRole('button', { name: 'I checked — send this message', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.message-queue summary')?.textContent?.includes('Recent delivery'));
   await page.getByRole('button', { name: 'Close details', exact: true }).click();
-  await page.getByLabel('Status', { exact: true }).selectOption('');
-  await page.locator('.history-row').filter({ has: page.getByRole('heading', { name: 'Greeting builder', exact: true }) }).getByRole('button', { name: 'Open conversation', exact: true }).click();
+  await page.getByRole('group', { name: 'Status', exact: true }).getByRole('button', { name: /^All/ }).click();
+  await page.locator('.history-card').filter({ has: page.getByRole('heading', { name: 'Greeting builder', exact: true }) }).getByRole('button', { name: 'Open conversation', exact: true }).click();
   const queue = page.locator('.message-queue');
   await queue.getByRole('button', { name: 'Edit', exact: true }).first().click();
   await queue.getByRole('textbox', { name: 'Edit queued message', exact: true }).fill('Edited follow-up task');
@@ -131,8 +133,8 @@ try {
   await page.getByRole('tab', { name: 'Chat', exact: true }).click();
   assert.equal(await page.getByRole('combobox', { name: 'Message Greeting builder' }).inputValue(), 'Draft while Codex works');
   await page.goto(url.replace('/#', '/?verification=reload#'));
-  await page.getByRole('button', { name: 'Session history', exact: true }).click();
-  await page.locator('.history-row').filter({ has: page.getByRole('heading', { name: 'Greeting builder', exact: true }) }).getByRole('button', { name: 'Open conversation', exact: true }).click();
+  await openView(page, 'Session history');
+  await page.locator('.history-card').filter({ has: page.getByRole('heading', { name: 'Greeting builder', exact: true }) }).getByRole('button', { name: 'Open conversation', exact: true }).click();
   await page.getByText('Edited follow-up task', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS workflows: actual app navigation, project/request/reply history search, interrupted recovery, explicit resend review, queue edits and cancellation, reload persistence, completion evidence, human verification, stale review, file diff, draft retention, desktop/mobile layouts');

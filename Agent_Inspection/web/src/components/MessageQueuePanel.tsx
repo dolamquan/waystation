@@ -26,9 +26,10 @@ export function MessageQueuePanel({ agent }: { readonly agent: Agent }) {
       finally { loading = false; }
     };
     void load();
-    const timer = setInterval(() => void load(), 2000);
+    // The 2 s poll already picks up queue changes; refetching on every agent event too only adds requests.
+    const timer = setInterval(() => { if (!document.hidden) void load(); }, 2000);
     return () => { active = false; clearInterval(timer); };
-  }, [agent.id, agent.lastEventAt, refresh]);
+  }, [agent.id, refresh]);
   const change = async (action: () => Promise<unknown>) => {
     setBusy(true);
     try { await action(); setEditing(undefined); setConfirmed(undefined); setRefresh(value => value + 1); setError(undefined); }

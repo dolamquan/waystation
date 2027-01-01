@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 export type UiTheme = 'dark' | 'light';
 
 const STORAGE_KEY = 'waystation-ui-theme';
-const THEME_COLOR: Record<UiTheme, string> = { dark: '#0a0a0b', light: '#fafafa' };
+const THEME_COLOR: Record<UiTheme, string> = { dark: '#0e0e0f', light: '#f1f1f2' };
 
 /** The saved choice, or dark: Waystation is dark unless the operator asks otherwise. */
 export function savedUiTheme(): UiTheme {

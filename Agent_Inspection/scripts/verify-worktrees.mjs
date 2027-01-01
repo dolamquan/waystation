@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { mockAppShell } from './verify-fixtures.mjs';
 
 const base = process.env.WORKTREE_VERIFY_URL ?? 'http://127.0.0.1:5186';
 const root = 'C:/Work/Waystation';
@@ -60,6 +61,7 @@ try {
     localStorage.setItem('waystation-console-layout', 'canvas');
     localStorage.setItem('waystation-console-cwd', root);
   }, root);
+  await mockAppShell(page);
   await page.goto(`${base}/#token=0123456789abcdef0123456789abcdef&autostart=1`);
   console.log('Loaded worktree fixture; checking the tile chooser.');
   await page.getByRole('heading', { name: 'What should this tile be?' }).waitFor();
@@ -92,7 +94,7 @@ try {
 
   failLaunch = true;
   await page.getByRole('button', { name: 'Open Codex', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: 'worktree is still available' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'agent CLI unavailable' }).waitFor();
   assert.equal(tiles[0].kind, 'worktree');
   await page.getByRole('button', { name: 'Open Codex', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.terminal-pane').length === 1);
@@ -131,7 +133,7 @@ try {
   await chooser.getByRole('combobox', { name: /^Worktree/ }).selectOption(feature.path);
   failLaunch = true;
   await chooser.getByRole('button', { name: 'Open Codex', exact: true }).click();
-  await chooser.getByRole('alert').filter({ hasText: 'Could not open the console' }).waitFor();
+  await chooser.getByRole('alert').filter({ hasText: 'agent CLI unavailable' }).waitFor();
   await chooser.getByRole('button', { name: 'Open Codex', exact: true }).click();
   await chooser.waitFor({ state: 'detached' });
   assert.equal(opened.at(-1).cwd, feature.path); assert.equal(tiles.length, 1);

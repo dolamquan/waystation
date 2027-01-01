@@ -35,7 +35,8 @@ describe('restrained coding runtimes', () => {
     const h = host(); const runner = new ClaudeRunner({ vendor: 'claude', cwd: tempDir(), prompt: '', toolPolicy: 'review-tools' }, h);
     try {
       runner.setIntercepting(false);
-      const hook = captured.claude.hooks.PreToolUse[0].hooks[0];
+      // Found by what it matches: the commit review gate (Bash|PowerShell) comes first in the list.
+      const hook = captured.claude.hooks.PreToolUse.find((entry: { matcher: string }) => new RegExp(`^(?:${entry.matcher})$`).test('Read')).hooks[0];
       expect(await hook({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: 'notes.md' } })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
       expect(h.requestDecision).toHaveBeenCalledWith(expect.objectContaining({ toolName: 'Read' }), expect.any(AbortSignal));
     } finally { await runner.stop(); }

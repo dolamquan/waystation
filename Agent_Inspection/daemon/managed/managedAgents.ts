@@ -1,4 +1,5 @@
 import { isManagedVendor, type ManagedVendor } from '../../shared/agentProviders.ts';
+import { RESEARCH_VENDORS } from '../../shared/research.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { AGENT_ID_ENV } from '../config.ts';
@@ -43,8 +44,10 @@ export function validateLaunch(raw: unknown): ManagedLaunch {
   if (typeof body.appendSystemPrompt === 'string' && body.appendSystemPrompt.length > MAX_INSTRUCTIONS_CHARS) {
     throw new Error('role instructions are too long');
   }
-  if (body.toolPolicy !== undefined && !['chat-only', 'review-tools'].includes(String(body.toolPolicy))) throw new Error('Unsupported tool policy.');
-  if (body.toolPolicy !== undefined && !['claude', 'copilot'].includes(vendor)) throw new Error('Restrained coding runtimes currently support Claude and Copilot. Choose one of these, or an API brain.');
+  if (body.toolPolicy !== undefined && !['chat-only', 'review-tools', 'research'].includes(String(body.toolPolicy))) throw new Error('Unsupported tool policy.');
+  if (body.toolPolicy === 'research') {
+    if (!RESEARCH_VENDORS.includes(vendor)) throw new Error('Research agents run on Claude or Copilot, whose tool calls Waystation can check.');
+  } else if (body.toolPolicy !== undefined && !['claude', 'copilot'].includes(vendor)) throw new Error('Restrained coding runtimes currently support Claude and Copilot. Choose one of these, or an API brain.');
   return {
     vendor,
     cwd: body.cwd,

@@ -3,7 +3,10 @@ import {
   query, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type McpStdioServerConfig, type Query, type SDKMessage,
   type SdkPluginConfig, type SDKUserMessage, type SlashCommand,
 } from '@anthropic-ai/claude-agent-sdk';
+import { engineOption } from './claudeEngine.ts';
 import { READ_TOOL_MATCHER, WRITE_TOOL_MATCHER, readViolation, writeViolation } from './writeGuard.ts';
+import { claudeHostTools } from './libraryTools.ts';
+import { RESEARCH_TOOLS, researchDenial } from './researchGuard.ts';
 import { MANAGED_ENV_FLAG, paths } from '../config.ts';
 import type { Agent, AgentStatus, SlashCommandInfo } from '../domain/types.ts';
 import { projectName, summarize, taskTitle } from '../domain/text.ts';
@@ -76,14 +79,14 @@ export function sdkPlugins(plugins: ManagedLaunch['plugins']): SdkPluginConfig[]
   return plugins?.length ? [...new Set(plugins)].map((path) => ({ type: 'local' as const, path })) : undefined;
 }
 
-type Violation = (toolName: string, input: Record<string, unknown>) => string | undefined;
+type Violation = (toolName: string, input: Record<string, unknown>) => string | undefined | Promise<string | undefined>;
 
 function denyHook(matcher: string, violation: Violation): HookCallbackMatcher {
   return {
     matcher,
     hooks: [async (input) => {
       if (input.hook_event_name !== 'PreToolUse') return {};
-      const reason = violation(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>);
+      const reason = await violation(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>);
       return reason
         ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }
         : {};
@@ -96,6 +99,7 @@ export function guardHooks(launch: ManagedLaunch): HookCallbackMatcher[] {
   const { writeRoot, readGuard, cwd } = launch;
   return [
     ...(launch.toolPolicy === 'chat-only' ? [denyHook('.*', () => 'This agent is restricted to conversation. Tools are disabled.')] : []),
+    ...(launch.toolPolicy === 'research' ? [denyHook('.*', (tool, input) => researchDenial(tool, input, cwd, launch.research))] : []),
     ...(writeRoot ? [denyHook(WRITE_TOOL_MATCHER, (tool, input) => writeViolation(tool, input, writeRoot))] : []),
     ...(readGuard ? [denyHook(READ_TOOL_MATCHER, (tool, input) => readViolation(tool, input, cwd, readGuard))] : []),
   ];
@@ -135,20 +139,35 @@ export class ClaudeRunner implements ManagedRunner {
       prompt: this.input,
       options: {
         cwd: launch.cwd,
+        ...engineOption(),
         abortController: this.abort,
         canUseTool: this.canUseTool,
         disallowedTools: ['PushNotification'],
         permissionMode: 'default',
         settingSources: launch.toolPolicy ? [] : ['user', 'project', 'local'],
         ...(launch.toolPolicy === 'chat-only' ? { tools: [] } : {}),
-        ...(launch.toolPolicy ? { maxTurns: 8 } : {}),
+        ...(launch.toolPolicy === 'research' ? { tools: [...RESEARCH_TOOLS], strictMcpConfig: true } : {}),
+        // These agents are given text from papers, pages and messages. Without this, Claude Code reads every `@path` in it
+        // and attaches that file, which is not a tool call: none of the limits below would see it.
+        ...(launch.toolPolicy ? { verbatimPrompts: true } : {}),
+        // Reading a stack of papers takes many steps; the runaway guard still watches a research agent.
+        ...(launch.toolPolicy && launch.toolPolicy !== 'research' ? { maxTurns: 8 } : {}),
         // Secrets in launch.env stay in the environment (inherited by stdio MCP servers), never in argv.
         env: { ...process.env, ...launch.env, ...mcp.env, [MANAGED_ENV_FLAG]: '1' } as Record<string, string>,
         ...(launch.model ? { model: launch.model } : {}),
-        ...(mcp.mcpServers ? { mcpServers: mcp.mcpServers } : {}),
+        ...(mcp.mcpServers || launch.research ? { mcpServers: { ...mcp.mcpServers, ...claudeHostTools(launch.research?.tools ?? []) } } : {}),
         ...(plugins ? { plugins } : {}),
         hooks: {
-          ...(launch.writeRoot || launch.readGuard || launch.toolPolicy ? { PreToolUse: [
+          PreToolUse: [
+            // Review gate: git commit/push waits until the operator approved exactly this working tree.
+            { matcher: 'Bash|PowerShell', hooks: [async (input) => {
+              if (input.hook_event_name !== 'PreToolUse' || !this.host.reviewGate) return {};
+              const toolInput = input.tool_input as { command?: unknown } | undefined;
+              const command = typeof toolInput?.command === 'string' ? toolInput.command : '';
+              const denied = await this.host.reviewGate(this.id, command);
+              return denied ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: denied } } : {};
+            }] } satisfies HookCallbackMatcher,
+            ...(launch.writeRoot || launch.readGuard || launch.toolPolicy ? [
             ...guardHooks(launch),
             ...(launch.toolPolicy === 'review-tools' ? [{ matcher: '.*', hooks: [async (input) => {
               if (input.hook_event_name !== 'PreToolUse') return {};
@@ -156,7 +175,8 @@ export class ClaudeRunner implements ManagedRunner {
               return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: decision.behavior === 'allow' ? 'allow' as const : 'deny' as const,
                 ...(decision.behavior === 'allow' && decision.updatedInput ? { updatedInput: decision.updatedInput } : {}), permissionDecisionReason: decision.behavior === 'deny' ? decision.message : 'Operator tool review.' } };
             }] } satisfies HookCallbackMatcher] : []),
-          ] } : {}),
+            ] : []),
+          ],
           SubagentStart: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: WAYSTATION_CONTEXT } })] }],
         },
         ...(launch.resumeSessionId ? { resume: launch.resumeSessionId, forkSession: launch.fork ?? true } : {}),
@@ -281,6 +301,10 @@ export class ClaudeRunner implements ManagedRunner {
     if (this.launch.toolPolicy === 'chat-only') return { behavior: 'deny', message: 'Tools are disabled for this conversation-only agent.' };
     // Review policy is enforced in PreToolUse even for normally pre-approved tools.
     if (this.launch.toolPolicy === 'review-tools') return { behavior: 'allow', updatedInput: input };
+    if (this.launch.toolPolicy === 'research') {
+      const message = await researchDenial(toolName, input, this.launch.cwd, this.launch.research);
+      if (message) return { behavior: 'deny', message };
+    }
     // A question for the operator is always held for an answer, intercepting or not.
     if (toolName === ASK_TOOL) return this.askOperator(input, options?.signal);
     if (!this.intercepting) return { behavior: 'allow', updatedInput: input };

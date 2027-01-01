@@ -102,7 +102,7 @@ function StartCard({ view, busy, onStart }: { readonly view: PreviewView; readon
   const firstRun = view.plan.kind === 'script' && view.plan.needsInstall;
   return (
     <div className="preview-start">
-      <span className="preview-start-icon"><Icon name="sparkle" size={22} /></span>
+      <span className="preview-start-icon"><Icon name="preview" size={22} /></span>
       <h4>See what your agent built</h4>
       <p>{view.plan.label}, right here.{firstRun ? ' The first time, Waystation installs the app’s packages, which can take a minute or two.' : ''}</p>
       <button className="btn btn-go" onClick={onStart} disabled={busy}><Icon name="play" size={15} />Start preview</button>
@@ -161,7 +161,7 @@ function LiveFrame({ agent, url, busy, onStop, notify }: { readonly agent: Agent
     <div className="preview-live">
       <div className="preview-toolbar">
         <span className="preview-address" title={url}><span className="connection-dot live" />{url.replace(/^http:\/\//, '').replace(/\/$/, '')}</span>
-        {updated && <span className="preview-updated" role="status"><Icon name="sparkle" size={12} />Updated</span>}
+        {updated && <span className="preview-updated" role="status"><Icon name="check" size={12} />Updated</span>}
         <div className="preview-device" role="group" aria-label="Preview size">
           <button aria-pressed={device === 'fit'} onClick={() => setDevice('fit')}>Full width</button>
           <button aria-pressed={device === 'phone'} onClick={() => setDevice('phone')}>Phone</button>

@@ -1,0 +1,87 @@
+# Waystation Windows installer. Build with `npm run dist:win` (see docs/releasing.md).
+#
+# Layout of an installed app:
+#   resources/app/   the source tree the daemon runs from (daemon/, shared/, desktop/, web/dist, node_modules)
+#   resources/node/  a pinned, checksum-verified Node.js runtime (scripts/fetch-node.mjs)
+#
+# The daemon runs on that bundled Node, not on Electron, because it hands its own executable to
+# MCP helpers, Claude hooks and agent CLIs that expect regular Node. node-pty therefore keeps its
+# N-API prebuilds and needs no Electron rebuild. asar stays off because those external processes
+# read daemon scripts (MCP servers, hook files, skills) straight from disk.
+
+# Must equal DESKTOP_APP_ID in desktop/notifications.mjs, or Windows notifications lose their identity.
+appId: Waystation.Desktop
+productName: Waystation
+copyright: Copyright © 2026 Waystation contributors
+artifactName: Waystation-Setup-${version}.${ext}
+
+directories:
+  output: release
+  buildResources: build
+
+asar: false
+npmRebuild: false
+nodeGypRebuild: false
+buildDependenciesFromSource: false
+
+files:
+  - package.json
+  - desktop/**/*
+  - daemon/**/*
+  - "!daemon/hosted/**/*"
+  # The build machine's own certificates must never ship.
+  - "!daemon/foundry/docker/ca/*.crt"
+  - shared/**/*
+  - scripts/waystation.mjs
+  - web/dist/**/*
+  # Built-in Tailscale for remote access (scripts/build-tsnet.mjs); the daemon looks for it here.
+  - build/tsnet/**/*
+  # The daemon imports a few shared UI modules (web/src/stationOffices.ts and its helpers).
+  - web/src/**/*.ts
+  - "!**/*.test.ts"
+  - "!**/*.map"
+  # Platform binaries Windows never loads; keep the installer smaller.
+  - "!node_modules/**/{darwin,linux}-{x64,arm64}/**/*"
+  - "!node_modules/node-pty/prebuilds/{darwin,linux}-*/**/*"
+  - "!node_modules/node-pty/{src,deps,scripts,third_party}/**/*"
+  # The daemon only extracts text with PDF.js; it never draws, so it needs neither the native canvas nor the viewer.
+  - "!node_modules/@napi-rs/**/*"
+  - "!node_modules/pdfjs-dist/{web,image_decoders}/**/*"
+
+extraResources:
+  - from: build/node
+    to: node
+    filter:
+      - node.exe
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+  # Code signing is optional. Set WIN_CSC_LINK / WIN_CSC_KEY_PASSWORD (or Azure Trusted Signing
+  # variables) in CI to sign; unsigned builds work but show a SmartScreen warning on first run.
+  signAndEditExecutable: true
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Waystation
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+
+# Auto-update feed: GitHub Releases of this repository (electron-updater reads app-update.yml).
+# The repository must be public: never put a token here, it would ship inside every installer.
+# To self-host instead (private repo, S3, any static HTTPS site), replace the entry below with
+#   - provider: generic
+#     url: https://updates.example.com/waystation/
+# and upload Waystation-Setup-<version>.exe, its .blockmap and latest.yml there (docs/releasing.md).
+publish:
+  - provider: github
+    owner: dolamquan
+    repo: waystation
+    releaseType: release

@@ -4,6 +4,21 @@ export * from '../../../../shared/sketch.ts';
 
 export const PLANNING_KEY = 'waystation-planning-v1:';
 
+/** A smooth path through the points: each sample bends the line toward the next, so pen strokes don't look faceted. */
+export function inkPath(points: readonly { readonly x: number; readonly y: number }[]): string {
+  if (!points.length) return '';
+  const [first] = points;
+  if (points.length < 3) return points.map((point, index) => `${index ? 'L' : 'M'}${point.x} ${point.y}`).join(' ');
+  let path = `M${first!.x} ${first!.y}`;
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const point = points[index]!, next = points[index + 1]!;
+    path += ` Q${point.x} ${point.y} ${(point.x + next.x) / 2} ${(point.y + next.y) / 2}`;
+  }
+  const last = points.at(-1)!;
+  return `${path} L${last.x} ${last.y}`;
+}
+
+
 export function loadPlanning(project: string): PlanningDocument {
   return readPlanning(project).doc;
 }

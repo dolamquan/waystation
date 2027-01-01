@@ -41,16 +41,26 @@ export interface GitResult {
   readonly missing: boolean;
 }
 
-function gitEnv(): NodeJS.ProcessEnv {
+function gitEnv(indexFile?: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
   for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_EXTERNAL_DIFF']) delete env[key];
+  // Review snapshots stage into a private copy of the index, never the repository's own.
+  if (indexFile) env.GIT_INDEX_FILE = indexFile;
   return env;
 }
 
-export function runGit(cwd: string, args: readonly string[], literal = true): Promise<GitResult> {
+export interface GitRunOptions {
+  /** A private index file (review snapshots); the repository's index is never written. */
+  readonly indexFile?: string;
+  readonly maxBuffer?: number;
+  /** Extra `-c key=value` pairs placed before the subcommand (see noFilterConfig). */
+  readonly config?: readonly string[];
+}
+
+export function runGit(cwd: string, args: readonly string[], literal = true, options: GitRunOptions = {}): Promise<GitResult> {
   return new Promise((done) => {
-    execFile('git', [...SAFE_GIT_CONFIG, ...(literal ? [LITERAL] : []), ...args], {
-      cwd, windowsHide: true, maxBuffer: MAX_GIT_BUFFER, timeout: GIT_TIMEOUT_MS, env: gitEnv(), encoding: 'utf8',
+    execFile('git', [...SAFE_GIT_CONFIG, ...(options.config ?? []), ...(literal ? [LITERAL] : []), ...args], {
+      cwd, windowsHide: true, maxBuffer: options.maxBuffer ?? MAX_GIT_BUFFER, timeout: GIT_TIMEOUT_MS, env: gitEnv(options.indexFile), encoding: 'utf8',
     }, (error, stdout, stderr) => {
       const code = (error as { code?: unknown } | null)?.code;
       done({
@@ -62,6 +72,33 @@ export function runGit(cwd: string, args: readonly string[], literal = true): Pr
       });
     });
   });
+}
+
+export class UnsafeGitConfigError extends Error {}
+
+const FILTER_KEY = /^filter\.(.+)\.(clean|smudge|process|required)$/i;
+
+/**
+ * `-c` overrides that turn every configured filter driver into a no-op. `git add` (clean) and `git restore`
+ * (smudge) would otherwise run whatever command a repository's config names, and an agent can write that
+ * config. Reading the config runs nothing; git skips a driver whose clean, smudge and process are empty.
+ */
+export async function noFilterConfig(cwd: string): Promise<string[]> {
+  // Ask only for keys. A driver name can contain spaces and values may span lines.
+  const listed = await runGit(cwd, ['config', '--null', '--name-only', '--list'], false);
+  if (listed.code !== 0 || listed.overflow) throw new UnsafeGitConfigError('Could not read this repository’s git config.');
+  const names = new Set<string>();
+  for (const key of listed.stdout.split('\0')) {
+    const match = FILTER_KEY.exec(key);
+    if (match) names.add(match[1]);
+  }
+  const config: string[] = [];
+  for (const name of names) {
+    if (/[=\0\r\n]/.test(name)) throw new UnsafeGitConfigError('This repository defines a git filter Waystation cannot safely disable, so it will not snapshot or restore files here.');
+    for (const key of ['clean', 'smudge', 'process']) config.push('-c', `filter.${name}.${key}=`);
+    config.push('-c', `filter.${name}.required=false`);
+  }
+  return config;
 }
 
 export interface RepoInfo {

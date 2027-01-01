@@ -1,0 +1,248 @@
+/* Smoked glass. Three materials, used the same way everywhere:
+     plate   the sidebar, the main panel and the agent drawer: blurred, over the backdrop photo
+     tile    content on a plate: a tint, no border, no blur of its own
+     sheet   anything that floats over content (menus, dialogs, toasts): near-opaque, so text behind never shows through
+   Loaded after shell.css and panels.css. */
+
+:root, .surface-dark {
+  --plate-radius: 24px;
+  --tile-radius: 18px;
+  --gutter: 12px;
+  --sidebar-w: 236px;
+  --topbar-h: 76px;
+  --plate: rgb(27 27 29 / 0.76);
+  --plate-edge: rgb(255 255 255 / 0.13);
+  --sheet: rgb(36 36 39 / 0.9);
+  --glass-blur: blur(44px) saturate(1.25);
+  --field: rgb(0 0 0 / 0.24);
+  --overlay: rgb(8 8 9 / 0.38);
+  --node-solid: #343437;
+  --track: rgb(0 0 0 / 0.24);
+  /* Lit tiles: solid color with dark ink, only for live state. */
+  --lit: #c8f550;
+  --lit-amber: #ffc061;
+  --on-lit: #161a08;
+}
+:root[data-theme='light'] {
+  --plate: rgb(250 250 251 / 0.72);
+  --plate-edge: rgb(255 255 255 / 0.85);
+  --sheet: rgb(252 252 253 / 0.96);
+  --field: rgb(255 255 255 / 0.6);
+  --overlay: rgb(30 32 36 / 0.22);
+  --node-solid: #ffffff;
+  --track: rgb(20 22 26 / 0.07);
+}
+
+/* ---------- Backdrop ---------- */
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--bg) url('./assets/backdrop-dark.jpg') center / cover no-repeat;
+}
+:root[data-theme='light'] body::before { background-image: url('./assets/backdrop-light.jpg'); }
+
+/* ---------- Plates ---------- */
+:root :is(.tower) .sidebar,
+:root .tower::after,
+:root .tower .drawer::before {
+  background: var(--plate); border: 1px solid var(--plate-edge);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
+/* The drawer blurs from a layer of its own too: its confirmations are position: fixed and must cover the whole window. */
+:root .tower .drawer { border: 0; background: none; }
+:root .tower .drawer::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; }
+/* The main plate is its own layer behind the content, and .main-shell stays out of z-ordering so dialogs opened inside
+   it still cover the sidebar. A blur on .main-shell itself would trap every full-screen view
+   and dialog inside it, because backdrop-filter makes an element the containing block of its fixed descendants. */
+:root .tower::after {
+  content: ''; position: fixed; z-index: -1; pointer-events: none;
+  inset: var(--gutter) var(--gutter) var(--gutter) calc(var(--sidebar-w) + 2 * var(--gutter));
+  border-radius: var(--plate-radius);
+}
+:root .tower .topbar { background: none; }
+/* Content slides under the header; the header blurs it instead of cutting it with a line. */
+:root .tower .topbar::before {
+  content: ''; position: absolute; inset: 0 0 6px; z-index: -1; pointer-events: none;
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent);
+}
+
+/* On a plate, surfaces are tints of whatever is behind them. */
+:root[data-theme='dark'] :is(.sidebar, .main-shell, .drawer, .modal, .palette),
+:root[data-theme='dark'] .main-shell .console-board {
+  --bg: transparent;
+  --bg-2: rgb(0 0 0 / 0.2);
+  --panel: rgb(255 255 255 / 0.05);
+  --panel-2: rgb(255 255 255 / 0.075);
+  --panel-3: rgb(255 255 255 / 0.11);
+  --line: rgb(255 255 255 / 0.085);
+  --line-strong: rgb(255 255 255 / 0.17);
+}
+:root[data-theme='light'] :is(.sidebar, .main-shell, .drawer, .modal, .palette) {
+  --bg: transparent;
+  --bg-2: rgb(20 22 26 / 0.035);
+  --panel: rgb(255 255 255 / 0.62);
+  --panel-2: rgb(255 255 255 / 0.8);
+  --panel-3: rgb(20 22 26 / 0.09);
+  --line: rgb(20 22 26 / 0.1);
+  --line-strong: rgb(20 22 26 / 0.2);
+}
+
+/* ---------- Drawer: the third plate, beside the main one ---------- */
+:root :is(.tower) .drawer.agent-details.agent-chat-drawer {
+  inset: var(--gutter) var(--gutter) var(--gutter) auto; border-radius: var(--plate-radius);
+  background: none; border: 0; box-shadow: 0 24px 80px -20px var(--shadow-ink);
+}
+:root .tower .drawer.agent-chat-drawer::before { background: var(--sheet); }
+:root :is(.tower) .agent-chat-drawer :is(.agent-detail-header, .detail-tabs, .chat-compose-area, .detail-footer) { background: none; }
+@media (min-width: 1640px) {
+  /* Room for both: the main plate gives up width, so nothing is covered. */
+  :root .tower { --drawer-w: clamp(520px, 34vw, 720px); }
+  :root .tower .shell-with-drawer { margin-right: calc(var(--drawer-w) + 2 * var(--gutter)); }
+  :root .tower:has(.shell-with-drawer)::after { right: calc(var(--drawer-w) + 2 * var(--gutter)); }
+  :root :is(.tower) .drawer.agent-details.agent-chat-drawer { width: var(--drawer-w); box-shadow: none; }
+  :root .tower .drawer.agent-chat-drawer::before { background: var(--plate); }
+}
+
+/* ---------- Sheets ---------- */
+:root :is(.modal-backdrop) .modal,
+:root .palette,
+:root .toast,
+:root :is(.office-menu-panel, .session-menu-items, .research-menu-items, .research-selection, .research-evidence, .arch-zoom, .viz-tooltip,
+  .chat-latest, .ac-latest, .remote-badge-pill, .remote-badge-menu, .demo-inspector, .composer-menu, .arch-checks-popover, .arch-minimap) {
+  background: var(--sheet); border-color: var(--line-strong);
+  box-shadow: 0 24px 64px -20px var(--shadow-ink);
+}
+:root .modal-backdrop { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+:root .palette { border-radius: 20px; }
+
+/* These sit on top of a line, a dot or scrolling code, so they must hide what is behind them. */
+:root .tower .review-diff-head { background: var(--panel-solid); }
+:root .tower .arch-edge-label rect { fill: var(--panel-solid); }
+:root .tower .viz-dot { stroke: var(--panel-solid); }
+
+/* Full-screen views leave the plate, so they bring their own opaque ground. */
+:root .tower :is(.world-expanded, .console-board-expanded) { background: var(--panel-solid); }
+
+/* Without blur, translucent plates would show the photo sharply behind text. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root, :root[data-theme='light'] { --plate: var(--panel-solid); --sheet: var(--panel-solid); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root, :root[data-theme='light'] { --plate: var(--panel-solid); --sheet: var(--panel-solid); }
+}
+
+/* ---------- Welcome: the same plates before the station is open ---------- */
+:root .standby.waystation-welcome { background: none; }
+:root .waystation-welcome .standby-header { border-bottom: 0; background: none; }
+:root .welcome-world { background: var(--plate); border-color: var(--plate-edge); border-radius: var(--plate-radius); box-shadow: none; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+:root .welcome-world-caption { padding: 14px 18px 6px; border-bottom: 0; background: none; }
+:root .welcome-world-canvas { background-image: none; }
+
+/* ---------- Station: one tile, with the canvas recessed into it ---------- */
+:root .tower .agent-world:not(.world-expanded) { border: 0; border-radius: var(--tile-radius); background: var(--panel); }
+:root .tower :is(.world-toolbar, .office-switcher) { border: 0; background: none; }
+:root .tower .world-toolbar { min-height: 56px; padding: 10px 12px 4px 20px; }
+:root .tower .world-title h2 { font: 600 17px var(--font); letter-spacing: -0.015em; }
+:root .tower .world-live { height: auto; padding: 0; border: 0; background: none; font-size: 12.5px; }
+:root .tower .world-stats { font-size: 13px; }
+:root .tower .world-controls { border-left: 0; }
+:root .tower .office-switcher { padding: 4px 20px 14px; }
+:root .tower .office-tabs { gap: 6px; }
+:root .tower .office-tab-wrap { border: 1px solid var(--line); border-radius: 99px; background: none; }
+:root .tower .office-tab-wrap::after { display: none; }
+:root .tower .office-tab { height: 30px; padding: 0 13px; font-size: 13px; }
+:root .tower .office-tab-active { border-color: transparent; background: var(--panel-3); }
+:root .tower .office-tab-count { font: 12.5px var(--font); }
+:root .tower .office-tab-close { margin-right: 8px; border-radius: 99px; }
+:root .tower .graph-canvas { background-color: var(--bg-2); }
+:root .tower .crew-panel { border-left: 0; background: var(--bg-2); }
+:root .tower .node { border-color: transparent; border-radius: 14px; background: var(--node-solid); box-shadow: none; }
+:root .tower .node:hover { border-color: var(--line-strong); }
+:root .tower .node-selected { border-color: var(--text); }
+:root .tower .node-waiting { border-color: var(--amber-text); }
+:root .tower .node-activity { padding: 0; border: 0; background: none; font: 12.5px/1.5 var(--font); }
+:root .tower .node-ghost { border-color: var(--line-strong); background: none; }
+
+/* ---------- Console board: tiles stay solid, so terminals read and canvas tiles can overlap ---------- */
+:root .tower .console-board { border: 0; border-radius: 0; background: none; }
+:root .tower .console-board-expanded { padding: 12px; background: var(--panel-solid); }
+/* Terminals stay dark in the light theme, so there the board brings its own dark plate. */
+:root[data-theme='light'] .tower .console-board { --node-solid: #343437; --track: rgb(0 0 0 / 0.24); --field: rgb(0 0 0 / 0.24); }
+:root[data-theme='light'] .tower .console-board:not(.console-board-expanded) { padding: 12px 8px; border-radius: var(--tile-radius); background: #1b1b1d; }
+:root .tower .console-tile { container: console-tile / inline-size; border-color: transparent; border-radius: 14px; }
+:root .tower .console-layout { gap: 2px; padding: 3px; border: 0; border-radius: 11px; background: var(--track); }
+:root .tower .console-layout button { min-height: 28px; border-radius: 8px; }
+:root .tower .console-layout .seg-on { background: var(--panel-3); }
+:root .tower .console-tiles .console-head { min-height: 42px; padding: 4px 8px 4px 14px; border-bottom-color: rgb(255 255 255 / 0.07); }
+:root .tower .console-name { font-size: 13px; font-weight: 600; }
+:root .tower .console-tiles .console-action { padding: 4px 7px; border-color: transparent; color: var(--console-muted); }
+:root .tower .console-tiles .console-action:hover { color: var(--console-text); }
+/* In a narrow tile the name matters more than the labels about it. */
+@container console-tile (max-width: 520px) {
+  .console-head :is(.console-badge, .console-meta) { display: none; }
+  .console-head .console-name { flex: 1; min-width: 0; }
+}
+
+/* ---------- Solid pieces that sit on a canvas and may overlap each other ---------- */
+:root .tower.tower .architecture .arch-node { border-color: transparent; border-radius: 14px; background: var(--node-solid); }
+:root .tower.tower .architecture .arch-node:hover { border-color: var(--line-strong); }
+:root .tower.tower .architecture .arch-node.selected { border-color: var(--node-color); }
+:root .tower.tower .architecture .arch-port { background: var(--node-solid); }
+
+/* ---------- Architecture: the same pill tabs and tiles as every other tab ---------- */
+:root .tower.tower .architecture > .arch-surface-tabs { gap: 6px; margin-bottom: 18px; padding: 1px 0; border-bottom: 0; }
+:root .tower.tower .architecture > .arch-surface-tabs .arch-surface-group { gap: 6px; padding: 0; border: 0; }
+:root .tower.tower .architecture > .arch-surface-tabs .arch-surface-group > button { height: 36px; padding: 0 16px; border: 1px solid var(--line); border-radius: 99px; color: var(--text-2); }
+:root .tower.tower .architecture > .arch-surface-tabs .arch-surface-group > button::after,
+:root .tower.tower .architecture > .arch-surface-tabs .arch-surface-group > button > svg { display: none; }
+:root .tower.tower .architecture > .arch-surface-tabs .arch-surface-group > button:hover { background: var(--panel-2); }
+:root .tower.tower .architecture > .arch-surface-tabs .arch-surface-group > button.selected { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+:root .tower.tower .architecture .btn { font-size: 13px; }
+:root .tower .arch-create { padding: 24px; border: 0; border-radius: var(--tile-radius); background: var(--panel); }
+:root .tower .arch-create h2 { font: 600 17px/1.35 var(--font); letter-spacing: -0.015em; }
+:root .tower .arch-workspace { border: 0; border-radius: var(--tile-radius); background: var(--panel); }
+:root .tower .arch-stage { background-color: var(--bg-2); }
+:root .tower .architecture .platform-form { border: 0; border-radius: var(--tile-radius); background: var(--panel); }
+:root .tower .platform-badge { padding: 0; background: none; font-size: 12.5px; }
+
+/* ---------- Research ---------- */
+:root .tower .vault-sections { gap: 6px; }
+:root .tower .vault-sections button { min-height: 36px; padding: 0 16px; border: 1px solid var(--line); border-radius: 99px; color: var(--text-2); font-weight: 500; }
+:root .tower .vault-sections button[aria-pressed='true'] { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+:root .tower .research-home > ul:not(:empty) { overflow: hidden; border: 0; border-radius: var(--tile-radius); background: var(--panel); }
+:root .tower .research-home > ul button { padding: 16px 22px; }
+:root .tower .research-home > ul li:last-child button { border-bottom: 0; }
+
+/* ---------- Project chips on the console board match the station's ---------- */
+:root .tower .project-tab-wrap { border-color: var(--line); border-radius: 99px; }
+:root .tower .project-tab { padding: 6px 13px; font-size: 13px; }
+:root .tower .project-tab-on { border-color: transparent; background: var(--panel-3); }
+:root .tower .project-tab-close { margin-right: 7px; border-radius: 99px; }
+:root .tower .project-tab-count { padding: 0; background: none; font-size: 12.5px; }
+
+/* ---------- Drawer tabs: the open one is the brightest ---------- */
+/* Six tabs do not fit a narrow phone, so the row scrolls instead of cutting the last one off. */
+.agent-chat-drawer .detail-tabs { overflow-x: auto; scrollbar-width: none; }
+.agent-chat-drawer .detail-tabs button { flex: none; }
+:root .tower .agent-chat-drawer .detail-tabs button { color: var(--muted); }
+:root .tower .agent-chat-drawer .detail-tabs button:hover { color: var(--text-2); }
+:root .tower .agent-chat-drawer .detail-tabs button[aria-selected='true'] { border-bottom-color: var(--text); color: var(--text); }
+
+/* ---------- Focus rings sit inside controls whose container clips ---------- */
+:root .tower :is(.section-tabs > button, .arch-surface-group > button, .skills-row-open, .research-home > ul button, .office-tab, .project-tab, .history-filter):focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+
+/* ---------- Small labels keep 4.5:1 on the glass, where the ground is not one flat colour ---------- */
+:root .tower :is(.chip, .section-tabs button) :is(.chip-count, .section-tab-count) { color: inherit; opacity: 1; }
+:root .tower .office-location, :root .tower .console-filter-count { color: var(--text-2); }
+:root .tower .foundry-card small { color: var(--text-2); }
+:root .tower .foundry-column :is(h2, h3, header) span { color: var(--text-2); }
+:root .tower .agent-feed-result { color: var(--console-muted); opacity: 1; }
+:root[data-theme='light'] .tower { --amber-text: #7a4a00; }
+
+@media (max-width: 1100px) { :root .tower .palette-trigger kbd { display: none; } }
+
+/* ---------- Phone: one full-bleed plate ---------- */
+@media (max-width: 700px) {
+  :root .tower::after { inset: 0; border: 0; border-radius: 0; }
+  :root :is(.tower) .drawer.agent-details.agent-chat-drawer { inset: 0; border: 0; border-radius: 0; background: var(--panel-solid); }
+}

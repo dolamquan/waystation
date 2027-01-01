@@ -1,0 +1,11 @@
+/* Who gets a skill or context doc (Library → Skills, Context docs). */
+.scope-control { display: flex; flex-direction: column; gap: 10px; margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); min-width: 0; }
+.scope-control > label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; font-weight: 550; }
+.scope-control select.text-input { width: auto; min-width: 220px; }
+.scope-control p { margin: 0; color: var(--muted); font-size: 12px; }
+.scope-projects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.scope-projects li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 12px var(--mono); }
+.scope-projects li span { overflow-wrap: anywhere; min-width: 0; }
+.scope-add { display: flex; align-items: flex-end; gap: 8px; }
+.scope-add .form-field { flex: 1; min-width: 0; }
+.scope-tag { display: inline-block; margin-left: 6px; }

@@ -1,0 +1,50 @@
+/* The Waiting view: the change an agent in review mode wants to make, waiting for approval. */
+.review-tile { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; height: 100%; min-height: 0; overflow: auto; font-size: 13px; }
+.review-tile p { margin: 0; }
+.review-tile-state { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.review-tile-waiting { color: var(--warn); }
+.review-tile-waiting strong { color: var(--text); }
+.review-tile-count { font-size: 12px; color: var(--muted); margin-left: auto; }
+.review-tile-hint { color: var(--muted); line-height: 1.5; }
+.review-tile-change { flex: 1 1 auto; min-height: 80px; overflow: auto; }
+.review-tile-change .held-diff { margin: 0; }
+.review-tile-command { margin: 0; padding: 10px 12px; font: 12px/1.6 var(--mono); background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-tile-command span { color: var(--muted); }
+.review-tile-json { max-height: none; }
+.review-tile-note { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 12px; }
+.review-tile-note textarea { resize: vertical; min-height: 44px; }
+.review-tile-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.review-tile-off { margin-left: auto; }
+.review-tile-idle { justify-content: center; align-items: flex-start; }
+.review-tile-idle .review-tile-off { margin-left: 0; }
+/* The title-bar switch on an agent tile. */
+.console-action.console-review-on { color: var(--warn); border-color: var(--amber-line, var(--line-strong)); }
+
+/* The review side panel: docked right of an agent's tile on the canvas, moving and scaling with it. */
+.review-panel { position: absolute; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel-solid);
+  box-shadow: 0 18px 44px -14px rgb(0 0 0 / 0.45); }
+.review-panel-inner { display: flex; flex-direction: column; min-height: 0; }
+.review-panel-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); flex: none; }
+.review-panel-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.review-panel-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.review-panel-tabs { display: flex; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--line); flex: none; }
+.review-panel-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.review-panel-tabs button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
+.review-panel-badge { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--amber-text, var(--warn)); color: var(--panel-solid); font-size: 11px; font-weight: 600; text-align: center; }
+.review-panel-body { flex: 1 1 auto; min-height: 0; overflow: auto; container-type: inline-size; }
+.review-panel-body > .review-workspace { padding: 10px; }
+.review-panel-body > .review-workspace:focus { outline: none; }
+/* Inside the panel the review follows the panel's width, not the window's. */
+.review-workspace-embedded .review-columns { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.review-workspace-embedded .review-files, .review-workspace-embedded .review-diff, .review-workspace-embedded .review-context { max-height: none; }
+.review-workspace-embedded .review-files ul { max-height: 180px; }
+.review-workspace-embedded .review-context { grid-column: auto; }
+.review-workspace-embedded .review-head { flex-wrap: wrap; gap: 8px; }
+.review-workspace-embedded .review-head h2 { font-size: 15px; }
+@container (min-width: 900px) {
+  .review-workspace-embedded .review-columns { grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) minmax(200px, 260px); }
+  .review-workspace-embedded .review-files ul { max-height: none; }
+}
+/* The Review button on an agent's title bar: lit while review mode holds its changes. */
+.console-action.console-review-open { color: var(--text); border-color: var(--line-strong); }
+.console-review-count { margin-left: 4px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--amber-text, var(--warn)); color: var(--panel-solid); font-size: 10px; font-weight: 600; }

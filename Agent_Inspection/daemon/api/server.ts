@@ -7,10 +7,11 @@ import type { Tower } from '../tower.ts';
 import { UserError } from '../tower.ts';
 import { TeamAuthError } from '../teams/teamManager.ts';
 import { OpsInputError } from '../ops/templates.ts';
-import { LibraryInputError } from '../library/types.ts';
+import { LibraryInputError, RequestError } from '../library/types.ts';
 import { agentRoutes, libraryRoutes } from './routes/index.ts';
+import { VISUAL_FRAME_CSP, VISUAL_FRAME_HTML, VISUAL_FRAME_PATH } from '../research/visualFrame.ts';
 import { remoteRoutes } from './routes/remote.ts';
-import { RemoteAccess } from '../remote/remoteAccess.ts';
+import { RemoteAccess, type RemoteTailnetOptions } from '../remote/remoteAccess.ts';
 import { REMOTE_MARK } from '../remote/gateway.ts';
 import { teamBridgeRoutes, teamRoutes } from './routes/teams.ts';
 import { attachConsoleSocket } from '../pty/ptySocket.ts';
@@ -19,12 +20,18 @@ import { automationRpc } from '../automation/rpc.ts';
 import {
   WS_PROTOCOL, contentSecurityPolicy, isAllowedHost, isAllowedOrigin, tokenFromProtocols, tokensMatch,
 } from './security.ts';
+import { coalesceLatest } from './coalesce.ts';
+
+/** Longest a fleet change waits before reaching the browser; bursts inside it go out as one message. */
+const AGENTS_BROADCAST_MS = 150;
 
 const MAX_BODY_BYTES = 1024 * 1024;
 /** Messages may carry up to 8 images of 5 MB each, base64-encoded. */
 const MAX_MESSAGE_BODY_BYTES = 56 * 1024 * 1024;
-const MESSAGE_ROUTE = /^(?:\/api\/agents\/[^/]+\/instruct|\/api\/files\/write)$/;
+const MESSAGE_ROUTE = /^(?:\/api\/agents\/[^/]+\/instruct|\/api\/files\/write|\/api\/research\/[^/]+\/(?:ask|sources|notes(?:\/[^/]+)?)|\/api\/vaults\/[^/]+\/files)$/;
 const MAX_AGENT_BODY_BYTES = 32 * 1024;
+/** Fits the longest app question (12,000 characters) in any language. */
+const MAX_APP_BODY_BYTES = 64 * 1024;
 const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
 /** A console's own socket: `/pty/<console id>`. Ids are UUIDs. */
 const CONSOLE_SOCKET_PATH = /^\/pty\/([A-Za-z0-9-]{1,64})$/;
@@ -40,6 +47,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
   '.json': 'application/json',
   '.woff2': 'font/woff2',
@@ -57,6 +65,8 @@ export interface ServerOptions {
   /** Trust the Vite dev server origin. */
   readonly dev?: boolean;
   readonly instance?: { readonly pid: number; readonly startedAt: number };
+  /** Built-in Tailscale for remote access; left out, only an external tunnel can publish the gateway. */
+  readonly remoteTailnet?: RemoteTailnetOptions;
 }
 
 class HttpError extends Error {
@@ -110,6 +120,10 @@ function buildRoutes(tower: Tower, instance?: ServerOptions['instance']): Route[
     r('POST', '/api/agents/:id/instruct', async ({ params, body }) => ({ ok: true, message: await tower.instruct(params[0], bodyOf(body).text, bodyOf(body).images) })),
     r('POST', '/api/agents/:id/intercept', ({ params, body }) => {
       tower.setIntercept(params[0], bodyOf(body).on === true);
+      return { ok: true };
+    }),
+    r('POST', '/api/agents/:id/review-mode', ({ params, body }) => {
+      tower.setReviewMode(params[0], bodyOf(body).on === true);
       return { ok: true };
     }),
     r('POST', '/api/agents/:id/interrupt', async ({ params }) => {
@@ -183,9 +197,11 @@ function buildRoutes(tower: Tower, instance?: ServerOptions['instance']): Route[
     r('POST', '/hook/pretooluse', async ({ body, res }) => {
       const { id, decision } = tower.requestHookDecision(bodyOf(body));
       // If Claude Code gives up (user pressed Esc / session closed), drop the pending request.
-      res.on('close', () => { if (!res.writableEnded) tower.interceptions.cancel(id); });
+      res.on('close', () => { if (id && !res.writableEnded) tower.interceptions.cancel(id); });
       return decision;
     }),
+    // Review gate for hook-connected sessions: answers allow or deny without waiting for a person.
+    r('POST', '/hook/gate', ({ body }) => tower.reviewGateForHook(bodyOf(body))),
     ...libraryRoutes(tower),
   ];
 }
@@ -210,6 +226,8 @@ function serveStatic(webDist: string, port: number, urlPath: string, res: Server
       'content-security-policy': contentSecurityPolicy(port),
       'x-frame-options': 'DENY',
       'referrer-policy': 'no-referrer',
+      // Browsers look up the hosts of links ahead of a click, and a name can carry text an agent was talked into writing.
+      'x-dns-prefetch-control': 'off',
     } : {}),
   });
   res.end(readFileSync(file));
@@ -218,7 +236,7 @@ function serveStatic(webDist: string, port: number, urlPath: string, res: Server
 
 export function startServer(opts: ServerOptions): Promise<Server> {
   const { tower, port, host, token, webDist, dev = false } = opts;
-  const remote = new RemoteAccess({ store: tower.store, localHost: host, localPort: port, token });
+  const remote = new RemoteAccess({ store: tower.store, localHost: host, localPort: port, token, tailnet: opts.remoteTailnet });
   // Desktop only: the remote gateway refuses every /api/remote route.
   const routes = [...buildRoutes(tower, opts.instance), ...remoteRoutes(remote)];
   const bridgeTeamRoutes = teamBridgeRoutes(tower);
@@ -275,11 +293,16 @@ export function startServer(opts: ServerOptions): Promise<Server> {
         return;
       }
       // Bridge messages are small (title ≤ 200, body ≤ 8000): don't buffer 1 MB from an unauthenticated caller.
-      sendJson(res, 200, await bridgeRoute.handler({ params: [], body: await readBody(req, MAX_AGENT_BODY_BYTES), req, res }));
+      sendJson(res, 200, await bridgeRoute.handler({ params: [], body: await readBody(req, url.pathname.startsWith('/agent/apps/') ? MAX_APP_BODY_BYTES : MAX_AGENT_BODY_BYTES), req, res }));
       return;
     }
     const isApi = url.pathname.startsWith('/api/') || url.pathname.startsWith('/hook/');
     if (!isApi) {
+      if (req.method === 'GET' && url.pathname === VISUAL_FRAME_PATH) {
+        res.writeHead(200, { ...BASE_HEADERS, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': VISUAL_FRAME_CSP, 'referrer-policy': 'no-referrer', 'x-dns-prefetch-control': 'off' });
+        res.end(VISUAL_FRAME_HTML);
+        return;
+      }
       // The UI shell is public; the token arrives separately in the URL fragment.
       if (req.method === 'GET' && webDist && serveStatic(webDist, port, url.pathname, res)) return;
       sendJson(res, 404, { error: 'not found (build the web UI with `npm run build`)' });
@@ -308,7 +331,11 @@ export function startServer(opts: ServerOptions): Promise<Server> {
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
-      if (error instanceof UserError || error instanceof OpsInputError || error instanceof LibraryInputError) {
+      if (error instanceof RequestError) {
+        if (error.retryAfterSeconds !== undefined && !res.headersSent) res.setHeader('retry-after', String(error.retryAfterSeconds));
+        sendJson(res, error.status, { error: error.message });
+      }
+      else if (error instanceof UserError || error instanceof OpsInputError || error instanceof LibraryInputError) {
         sendJson(res, 400, { error: error.message });
       }
       else if (error instanceof TeamAuthError) sendJson(res, 401, { error: error.message });
@@ -351,7 +378,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
       return;
     }
     if (consoleId !== undefined) {
-      ptyWss.handleUpgrade(req, socket, head, (ws) => attachConsoleSocket(ws, tower.consoles, consoleId));
+      ptyWss.handleUpgrade(req, socket, head, (ws) => attachConsoleSocket(ws, tower.consoles, consoleId, { remote: Boolean(req.headers[REMOTE_MARK]) }));
       return;
     }
     if (browserId !== undefined) {
@@ -375,7 +402,9 @@ export function startServer(opts: ServerOptions): Promise<Server> {
     ws.on('error', (error) => console.error('[ws]', error.message));
     ws.send(JSON.stringify({ type: 'snapshot', ...tower.state() }));
   });
-  const onAgents = (agents: unknown) => broadcast({ type: 'agents', agents, hooks: tower.state().hooks });
+  // Every agent event republishes the whole fleet; batch those so N busy agents don't cost N full lists per event.
+  const agentsFeed = coalesceLatest((agents: unknown) => broadcast({ type: 'agents', agents, hooks: tower.hooksState() }), AGENTS_BROADCAST_MS);
+  const onAgents = (agents: unknown) => agentsFeed.push(agents);
   const onEvent = (event: unknown) => broadcast({ type: 'event', event });
   const onPending = (pending: unknown) => broadcast({ type: 'pending', pending });
   const onTeams = (teams: unknown) => broadcast({ type: 'teams', teams });
@@ -383,8 +412,10 @@ export function startServer(opts: ServerOptions): Promise<Server> {
   const onNotification = (entry: unknown) => broadcast({ type: 'notification', entry });
   const onReveal = (reveal: unknown) => broadcast({ type: 'canvas_reveal', reveal });
   const onContention = (contention: unknown) => broadcast({ type: 'contention', contention });
+  const onSketch = (change: unknown) => broadcast({ type: 'sketch_changed', change });
   tower.contention.on('changed', onContention);
   tower.library.automation.on('reveal', onReveal);
+  tower.library.automation.on('sketch', onSketch);
   tower.library.notifier.on('notification', onNotification);
   tower.registry.on('agents', onAgents);
   tower.registry.on('event', onEvent);
@@ -392,6 +423,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
   tower.teams.on('teams', onTeams);
   tower.teams.on('log', onTeamLog);
   server.on('close', () => {
+    agentsFeed.cancel();
     tower.registry.off('agents', onAgents);
     tower.registry.off('event', onEvent);
     tower.interceptions.off('changed', onPending);
@@ -400,6 +432,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
     tower.contention.off('changed', onContention);
     tower.library.notifier.off('notification', onNotification);
     tower.library.automation.off('reveal', onReveal);
+    tower.library.automation.off('sketch', onSketch);
     for (const client of wss.clients) client.terminate();
     wss.close();
     for (const client of ptyWss.clients) client.terminate();

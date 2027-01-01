@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { api, type TeamView } from '../../api.ts';
-import { MODEL_SUGGESTIONS, modelListId } from '../../models.ts';
+import { useScopedDefaults } from '../../library/useScopedDefaults.ts';
+import { modelListId } from '../../models.ts';
+import { ModelDatalist } from '../ModelDatalist.tsx';
 import { Icon } from '../Icon.tsx';
 import { NewTeamMemberRow, toNewMember, type MemberDraft } from './NewTeamMemberRow.tsx';
 import type { RunAction } from './teamUi.ts';
@@ -36,13 +38,14 @@ type Props = {
 /** Adds a worker to a running (or paused) team: its own worktree, and the lead is told so it can hand out work. */
 export function AddMemberForm({ team, codexAvailable, isUnavailable, run, notify }: Props) {
   const [draft, setDraft] = useState<MemberDraft>();
+  const scoped = useScopedDefaults(team.repoRoot, (change) => setDraft((current) => current && { ...current, loadout: change(current.loadout) }));
   const isFull = team.members.length >= MAX_TEAM_MEMBERS;
 
   if (!draft) {
     return (
       <button
         type="button" className="btn btn-small btn-ghost team-add-member"
-        onClick={() => setDraft(freshDraft(team))} disabled={isUnavailable || isFull}
+        onClick={() => setDraft({ ...freshDraft(team), loadout: scoped.addTo({}) })} disabled={isUnavailable || isFull}
         title={isFull ? `A team has at most ${MAX_TEAM_MEMBERS} members.` : undefined}
       >
         <Icon name="plus" size={14} />Add member
@@ -53,10 +56,10 @@ export function AddMemberForm({ team, codexAvailable, isUnavailable, run, notify
   const listId = `add-${modelListId(draft.vendor)}`;
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const member = toNewMember(draft);
     // run() reports errors itself; the form only closes once the member has joined.
     void run('add-member', async () => {
-      const result = await api.addTeamMember(team.id, member);
+      const withScoped = await scoped.settle();
+      const result = await api.addTeamMember(team.id, toNewMember({ ...draft, loadout: withScoped(draft.loadout) }));
       notify(result.message);
       setDraft(undefined);
     });
@@ -75,9 +78,7 @@ export function AddMemberForm({ team, codexAvailable, isUnavailable, run, notify
         onMakeLead={() => undefined}
         onRemove={() => setDraft(undefined)}
       />
-      <datalist id={listId}>
-        {(MODEL_SUGGESTIONS[draft.vendor] ?? []).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-      </datalist>
+      <ModelDatalist id={listId} vendor={draft.vendor} />
       <p className="small muted">It gets its own worktree from {team.baseBranch}. The lead is told it joined and assigns it work.</p>
       <div className="team-add-member-actions">
         <button type="button" className="btn btn-small btn-ghost" onClick={() => setDraft(undefined)}>Cancel</button>

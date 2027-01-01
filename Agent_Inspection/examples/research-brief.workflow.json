@@ -1,0 +1,71 @@
+{
+  "title": "Research brief",
+  "description": "Turns a question into a short, sourced brief. A researcher gathers what it knows, an editor turns that into a one-page brief, a person approves it, and the approved brief is saved to workflow-output/brief-<date>-<runId>.md. Rejecting with feedback sends the brief back to the Editor for a rewrite. The whole run is capped at an estimated $0.50. Both agents use the Claude coding runtime in chat-only mode, so no API key is needed and no files or shell commands are touched by the agents.",
+  "nodes": [
+    {
+      "id": "question",
+      "kind": "input",
+      "name": "Question",
+      "description": "The topic or question to brief on, plus who the brief is for (optional).",
+      "x": 40,
+      "y": 200,
+      "config": { "type": "input", "format": "text" }
+    },
+    {
+      "id": "researcher",
+      "kind": "agent",
+      "name": "Researcher",
+      "description": "You research the question you are given using your own knowledge. You have no tools; do not ask for any.\n\nProduce research notes, not a finished document:\n1. Restate the question in one line.\n2. List 5-10 key facts, each marked [confident] or [uncertain].\n3. List the main viewpoints or trade-offs, if the topic has them.\n4. List open questions you could not answer and what would be needed to answer them.\n\nBe concrete (numbers, names, dates where you know them). Never invent sources or citations. Reply with the notes only.",
+      "x": 280,
+      "y": 200,
+      "provider": "claude",
+      "runtime": {
+        "kind": "managed",
+        "policy": "chat-only",
+        "maxOutputTokens": 2048,
+        "maxDurationSeconds": 900,
+        "maxWorkflowSteps": 12,
+        "maxCostUsd": 0.5
+      }
+    },
+    {
+      "id": "editor",
+      "kind": "agent",
+      "name": "Editor",
+      "description": "You receive research notes from a researcher. Turn them into a one-page brief in Markdown:\n\n# <Title>\n**Bottom line:** two sentences.\n## Key points\n3-6 bullets, keeping any [uncertain] markers.\n## Trade-offs / viewpoints\n## Open questions\n\nStay under 400 words. Do not add facts that are not in the notes. You have no tools. Reply with the Markdown brief only.\n\nIf you instead receive reviewer feedback with a draft, rewrite the draft to address the feedback, keeping the same format and rules.",
+      "x": 520,
+      "y": 200,
+      "provider": "claude",
+      "runtime": {
+        "kind": "managed",
+        "policy": "chat-only",
+        "maxOutputTokens": 2048
+      }
+    },
+    {
+      "id": "review",
+      "kind": "approval",
+      "name": "Human review",
+      "description": "You check the brief before it is saved.",
+      "x": 760,
+      "y": 200,
+      "config": { "type": "approval", "message": "Read the brief. Approve to save it under workflow-output/. To get a revision, write feedback and reject: the Editor rewrites the brief and it comes back here.", "timeoutMinutes": 60 }
+    },
+    {
+      "id": "save",
+      "kind": "output",
+      "name": "Save brief",
+      "description": "The approved brief is written into the project.",
+      "x": 1000,
+      "y": 120,
+      "config": { "type": "output", "destination": "file", "format": "text", "path": "workflow-output/brief-{date}-{runId}.md" }
+    }
+  ],
+  "edges": [
+    { "id": "question-researcher", "source": "question", "target": "researcher", "label": "Question" },
+    { "id": "researcher-editor", "source": "researcher", "target": "editor", "label": "Research notes" },
+    { "id": "editor-review", "source": "editor", "target": "review", "label": "Draft brief" },
+    { "id": "review-save", "source": "review", "target": "save", "label": "Approved", "outcome": "approved" },
+    { "id": "review-revise", "source": "review", "target": "editor", "label": "Revise with feedback", "outcome": "rejected" }
+  ]
+}

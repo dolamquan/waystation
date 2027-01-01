@@ -1,0 +1,22 @@
+/* A PDF: pages that fit the width at zoom 1, each with its selectable text laid over the drawing. */
+.pdf-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: safe center; padding: 12px; background: var(--deep-2); }
+.pdf-page-wrap { position: relative; width: calc(min(100%, 900px) * var(--pdf-zoom, 1)); background: #fff; box-shadow: 0 4px 16px color-mix(in srgb, var(--shadow-ink) 40%, transparent); }
+.pdf-page { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.pdf-page-wrap > .tile-error { position: absolute; inset: auto 8px 8px; }
+
+/* What PDF.js's text layer expects (see .textLayer in pdfjs-dist/web/pdf_viewer.css). */
+.pdf-text, .pdf-text-words, .pdf-text-filler { position: absolute; inset: 0; }
+/* The words (1) lie above the filler (0) in one stack, so .pdf-text-words must not start its own. */
+.pdf-text { z-index: 0; overflow: clip; line-height: 1; letter-spacing: normal; word-spacing: normal; text-align: initial; text-size-adjust: none; forced-color-adjust: none; --scale-round-x: 1px; --scale-round-y: 1px; }
+.pdf-text-words { transform-origin: 0 0; --min-font-size-inv: calc(1 / var(--min-font-size, 1)); --text-scale-factor: calc(var(--total-scale-factor, 1) * var(--min-font-size, 1)); }
+/* A page stored sideways: PDF.js lays its words out unturned and leaves the turning to this. */
+.pdf-text-words[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.pdf-text-words[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.pdf-text-words[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+.pdf-text-words :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.pdf-text-words > :not(.markedContent), .pdf-text-words .markedContent span:not(.markedContent) { z-index: 1; font-size: calc(var(--text-scale-factor) * var(--font-height, 0)); transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(var(--min-font-size-inv)); }
+.pdf-text-words .markedContent { display: contents; }
+.pdf-text-words ::selection { background: rgb(0 90 255 / .28); color: transparent; }
+.pdf-text-words br::selection { background: transparent; }
+.pdf-text-filler { z-index: 0; top: 100%; user-select: none; }
+.pdf-text-selecting .pdf-text-filler { top: 0; }

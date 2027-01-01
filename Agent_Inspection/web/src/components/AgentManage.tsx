@@ -6,6 +6,7 @@ import { formatTokens, formatUsd, shortModel } from '../format.ts';
 import { AgentAlert, AgentMeta } from './AgentMeta.tsx';
 import { Confirm } from './Modal.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
+import { AgentVault } from './vaults/AgentVault.tsx';
 
 interface AgentManageProps {
   readonly agent: Agent;
@@ -75,6 +76,8 @@ export function AgentManage({ agent, notify }: AgentManageProps) {
         <button className="btn btn-small" aria-expanded={panel === 'rename'} onClick={() => toggle('rename')}>Rename</button>
         {canRestart && <button className="btn btn-small" aria-expanded={panel === 'restart'} onClick={() => toggle('restart')}>Restart &amp; continue</button>}
       </div>
+
+      <AgentVault agent={agent} notify={notify} />
 
       {panel === 'rename' && (
         <form className="detail-manage-form" onSubmit={(e) => {

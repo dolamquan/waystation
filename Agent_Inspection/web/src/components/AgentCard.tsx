@@ -1,6 +1,6 @@
 import { providerLabel } from '../../../shared/agentProviders.ts';
 import { motion, AnimatePresence } from 'framer-motion';
-import type { CSSProperties } from 'react';
+import { memo, type CSSProperties } from 'react';
 import type { Agent } from '../api.ts';
 import { STATUS_LABEL, TIER_LABEL, subagentCountLabel, subagentOfLabel, timeAgo } from '../format.ts';
 import { AgentAlert, AgentMeta } from './AgentMeta.tsx';
@@ -23,7 +23,8 @@ interface AgentCardProps {
   readonly sharedFiles?: number;
 }
 
-export function AgentCard({ agent, selected, now, onSelect, subagentCount = 0, nested = false, depth = 1, parentName, sharedFiles = 0 }: AgentCardProps) {
+/** Memoized: with stable agent objects from the tower feed, only the cards whose agent changed re-render. */
+export const AgentCard = memo(function AgentCard({ agent, selected, now, onSelect, subagentCount = 0, nested = false, depth = 1, parentName, sharedFiles = 0 }: AgentCardProps) {
   const tier = TIER_LABEL[agent.tier];
   const parentLabel = agent.parentId && parentName ? `Subagent of ${parentName}` : subagentOfLabel(agent);
   return (
@@ -49,7 +50,7 @@ export function AgentCard({ agent, selected, now, onSelect, subagentCount = 0, n
         <span className={`status-pill pill-${agent.status}`}>{STATUS_LABEL[agent.status]}</span>
       </div>
 
-      {parentLabel && <div className="card-parent" title={parentLabel}><span aria-hidden="true">↳</span><span>{parentLabel}</span></div>}
+      {parentLabel && <div className="card-parent" title={parentLabel}><Icon name="child" size={13} /><span>{parentLabel}</span></div>}
       <div className="card-project" title={agent.cwd ?? agent.project}><Icon name="folder" size={14} /><span>{agent.project}</span></div>
       <AgentMeta agent={agent} />
 
@@ -81,4 +82,4 @@ export function AgentCard({ agent, selected, now, onSelect, subagentCount = 0, n
       </div>
     </motion.button>
   );
-}
+});

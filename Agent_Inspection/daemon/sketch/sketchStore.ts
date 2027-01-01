@@ -29,7 +29,8 @@ export class SketchConflictError extends LibraryInputError {
 
 /** The daemon's copy of each project's sketch, shared by the console board and agents (through the Waystation MCP tools). */
 export class SketchStore {
-  constructor(private readonly store: TowerStore) {}
+  /** `onChange` hears every saved revision, so open boards can fetch it at once instead of waiting for their next poll. */
+  constructor(private readonly store: TowerStore, private readonly onChange?: (change: { readonly project: string; readonly revision: number }) => void) {}
 
   private key(project: unknown): string {
     if (typeof project !== 'string' || !project || project.length > MAX_PROJECT_KEY || project === 'all') throw new LibraryInputError('Choose a project canvas.');
@@ -47,6 +48,7 @@ export class SketchStore {
   private write(key: string, doc: PlanningDocument, revision: number, actor: string): SketchSnapshot {
     const record: SketchRecord = { id: key, doc, revision: revision + 1, updatedAt: Date.now(), changedBy: actor };
     this.store.saveRecord('sketch_boards', record);
+    this.onChange?.({ project: key, revision: record.revision });
     return { project: key, doc, revision: record.revision, updatedAt: record.updatedAt, changedBy: actor };
   }
 

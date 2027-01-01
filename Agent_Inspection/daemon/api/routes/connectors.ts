@@ -5,7 +5,7 @@ import { bodyOf, headerOf, r, type Route } from './route.ts';
 import type { IncomingMessage } from 'node:http';
 
 const localEndpoint = (req: IncomingMessage) => `http://127.0.0.1:${req.socket.localPort}`;
-const callback = (req: IncomingMessage) => `http://localhost:${req.socket.localPort}/agent/connectors/oauth/callback`;
+export const callback = (req: IncomingMessage) => `http://localhost:${req.socket.localPort}/agent/connectors/oauth/callback`;
 export function connectorRoutes(tower: Tower): Route[] {
   const broker = tower.library.connectors;
   return [
@@ -61,7 +61,7 @@ export function connectorBridgeRoutes(tower: Tower): Route[] {
       let ok = true;
       try { await broker.complete(new URL(req.url!, callback(req))); } catch { ok = false; }
       res.writeHead(ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff' });
-      res.end(ok ? '<!doctype html><title>Account connected</title><h1>Account connected</h1><p>Close this tab and return to App access in Waystation to grant tools to an agent.</p>' : '<!doctype html><title>Sign-in incomplete</title><h1>Sign-in incomplete</h1><p>Return to App access in Waystation and start the connection again.</p>');
+      res.end(ok ? '<!doctype html><title>Account connected</title><h1>Account connected</h1><p>Close this tab and return to Waystation. For App access, grant tools to an agent next.</p>' : '<!doctype html><title>Sign-in incomplete</title><h1>Sign-in incomplete</h1><p>Return to Waystation and start the connection again.</p>');
     }),
     r('POST', '/agent/connectors/mcp', async ({ req, res, body }) => {
       const grant = broker.authenticate(headerOf(req, 'authorization'));

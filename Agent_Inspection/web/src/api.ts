@@ -15,6 +15,17 @@ import type { PairingOffer, RemoteDevice } from '../../daemon/remote/devices.ts'
 import type { RemoteRole } from '../../daemon/remote/access.ts';
 import type { PreviewView } from '../../daemon/preview/types.ts';
 import type { ConsoleInfo, ConsoleKind, SavedConsoleSpec } from '../../daemon/pty/types.ts';
+import type { ConsoleLimitView } from '../../daemon/pty/consoleLimit.ts';
+import type { ActivityEntry } from '../../daemon/foundry/activity.ts';
+import type { FoundryBoard, FoundryCard, FoundryChanges, FoundryRun, FoundryTicketDetail } from '../../daemon/foundry/board.ts';
+import type { FoundryAction, FoundryRepoAction } from '../../daemon/foundry/control.ts';
+import type { GitHubState, NewGitHubRepo } from '../../daemon/foundry/github.ts';
+import type { Lesson } from '../../daemon/foundry/lessons.ts';
+import type { NewRepo } from '../../daemon/foundry/repos.ts';
+import type { OvernightRound, OvernightView } from '../../daemon/overnight/overnightLoop.ts';
+
+export type { OvernightRound, OvernightView };
+export type { ActivityEntry, FoundryAction, FoundryBoard, FoundryCard, FoundryChanges, FoundryRun, FoundryTicketDetail };
 
 export type { Agent, AgentEvent, PendingInterception, TeamLogEntry, TeamMember, TeamTask, TeamView };
 export type { ConsoleInfo, ConsoleKind };
@@ -187,6 +198,8 @@ export const api = {
   instruct: (id: string, text: string, images: readonly { readonly data: string }[] = []) =>
     request<{ ok: true; message: string }>('POST', `/api/agents/${enc(id)}/instruct`, images.length ? { text, images } : { text }),
   intercept: (id: string, on: boolean) => request<{ ok: true }>('POST', `/api/agents/${enc(id)}/intercept`, { on }),
+  /** Review mode: every change the agent tries waits for approval on its review tile; reads pass. */
+  setReviewMode: (id: string, on: boolean) => request<{ ok: true }>('POST', `/api/agents/${enc(id)}/review-mode`, { on }),
   interrupt: (id: string) => request<{ ok: true }>('POST', `/api/agents/${enc(id)}/interrupt`),
   moveToWorktree: (id: string) =>
     request<{ ok: true; agent: Agent; worktree: { path: string; branch?: string }; warning?: string }>('POST', `/api/agents/${enc(id)}/move-to-worktree`, {}),
@@ -195,7 +208,8 @@ export const api = {
   spendCap: () => request<SpendCapView>('GET', '/api/spend-cap'),
   // Remote access: managed on the desktop only (the gateway refuses these).
   remoteStatus: () => request<{ remote: RemoteStatus }>('GET', '/api/remote'),
-  remoteConfigure: (config: { enabled: boolean; port: number; hostnames: readonly string[] }) => request<{ remote: RemoteStatus }>('POST', '/api/remote/config', config),
+  remoteConfigure: (config: { enabled: boolean; port: number; hostnames: readonly string[]; tailnet: boolean }) => request<{ remote: RemoteStatus }>('POST', '/api/remote/config', config),
+  remoteTailnetLogout: () => request<{ remote: RemoteStatus }>('POST', '/api/remote/tailnet/logout', {}),
   remotePair: (role: RemoteRole) => request<{ pairing: PairingOffer }>('POST', '/api/remote/pair', { role }),
   remoteCancelPair: () => request<{ ok: true }>('POST', '/api/remote/pair/cancel', {}),
   remoteRevoke: (id: string) => request<{ ok: true }>('POST', `/api/remote/devices/${enc(id)}/revoke`, {}),
@@ -246,7 +260,11 @@ export const api = {
   // ---- console board: real terminals ----
   // Older running daemons omit agents; current daemons return a matched board snapshot.
   consoles: () => request<{ consoles: ConsoleInfo[]; agents?: Agent[] }>('GET', '/api/consoles'),
-  openConsole: (body: { kind: ConsoleKind; cwd: string; name?: string }) => request<{ ok: true; console: ConsoleInfo }>('POST', '/api/consoles', body),
+  /** `review: true` (Claude only) starts the console in review mode: changes wait for approval on the canvas. */
+  openConsole: (body: { kind: ConsoleKind; cwd: string; name?: string; review?: boolean }) => request<{ ok: true; console: ConsoleInfo }>('POST', '/api/consoles', body),
+  /** How many consoles may run at once, and whether that number comes from the environment, a saved setting or the default. */
+  consoleLimit: () => request<ConsoleLimitView>('GET', '/api/consoles/limit'),
+  saveConsoleLimit: (limit: number) => request<ConsoleLimitView>('POST', '/api/consoles/limit', { limit }),
   killConsole: (id: string) => request<{ ok: true }>('POST', `/api/consoles/${enc(id)}/kill`, { confirm: true }),
   /** Team controls: pause = Esc (interrupts the turn), resume = "continue". Shell consoles are left alone. */
   consoleKeys: (id: string, action: 'pause' | 'resume') => request<{ ok: true; sent: boolean }>('POST', `/api/consoles/${enc(id)}/keys`, { action }),
@@ -278,6 +296,38 @@ export const api = {
   runSchedule: (id: string) => request<{ ok: true; agent: Agent }>('POST', `/api/schedules/${enc(id)}/run`),
   deleteSchedule: (id: string) => request<{ ok: true }>('POST', `/api/schedules/${enc(id)}/delete`, { confirm: true }),
   prerequisites: () => request<{ prerequisites: Prerequisite[] }>('GET', '/api/prerequisites'),
+  foundry: () => request<{ foundry: FoundryBoard & { readonly hidden?: number } }>('GET', '/api/foundry'),
+  foundryArchive: () => request<{ tickets: readonly FoundryCard[] }>('GET', '/api/foundry/archive'),
+  archiveFinishedFoundry: () => request<{ ok: true; count: number }>('POST', '/api/foundry/archive'),
+  foundryTicket: (id: number) => request<{ ticket: FoundryTicketDetail }>('GET', `/api/foundry/tickets/${id}`),
+  foundryChanges: (id: number) => request<{ changes: FoundryChanges }>('GET', `/api/foundry/tickets/${id}/changes`),
+  foundryActivity: (runId: number) => request<{ activity: ActivityEntry[] }>('GET', `/api/foundry/runs/${runId}/activity`),
+  addFoundryIdea: (idea: { readonly repo: string; readonly text: string }) => request<{ ok: true; id: number }>('POST', '/api/foundry/ideas', idea),
+  addFoundryRepo: (repo: NewRepo) => request<{ ok: true; name: string }>('POST', '/api/foundry/repos', repo),
+  foundryGitHub: () => request<{ github: GitHubState }>('GET', '/api/foundry/github'),
+  setUpFoundryGitHub: () => request<{ ok: true; url: string }>('POST', '/api/foundry/github/setup'),
+  connectFoundryGitHub: (app: { readonly appId: string; readonly key: string }) => request<{ ok: true }>('POST', '/api/foundry/github/app', app),
+  addFoundryGitHubRepo: (repo: NewGitHubRepo) => request<{ ok: true; name: string }>('POST', '/api/foundry/github/repos', repo),
+  foundryLessons: () => request<{ lessons: readonly Lesson[] }>('GET', '/api/foundry/lessons'),
+  addFoundryLesson: (lesson: { readonly repo: string; readonly text: string }) => request<{ ok: true }>('POST', '/api/foundry/lessons', lesson),
+  forgetFoundryLesson: (id: number) => request<{ ok: true }>('POST', `/api/foundry/lessons/${id}/forget`),
+  addFoundryTicket: (ticket: { readonly repo: string; readonly title: string; readonly body: string; readonly acceptance: readonly string[]; readonly difficulty: FoundryCard['difficulty'] }) =>
+    request<{ ok: true; id: number }>('POST', '/api/foundry/tickets', ticket),
+  foundryAction: (id: number, action: FoundryAction) => request<{ ok: true }>('POST', `/api/foundry/tickets/${id}/action`, action),
+  foundryRepoAction: (action: FoundryRepoAction) => request<{ ok: true }>('POST', '/api/foundry/repos/action', action),
+  startFoundry: () => request<{ ok: true }>('POST', '/api/foundry/start'),
+  stopFoundry: () => request<{ ok: true }>('POST', '/api/foundry/stop'),
+  pauseFoundry: () => request<{ ok: true }>('POST', '/api/foundry/pause'),
+  resumeFoundry: () => request<{ ok: true }>('POST', '/api/foundry/resume'),
+  wakeFoundryAgent: (name: string) => request<{ ok: true }>('POST', `/api/foundry/agents/${encodeURIComponent(name)}/wake`),
+  /** Without a token, the saved bot gets a new code. */
+  connectPhone: (token?: string) => request<{ ok: true }>('POST', '/api/foundry/phone/connect', token === undefined ? {} : { token }),
+  disconnectPhone: () => request<{ ok: true }>('POST', '/api/foundry/phone/disconnect'),
+  overnight: () => request<{ overnight: OvernightView }>('GET', '/api/overnight'),
+  configureOvernight: (stateDir: string) => request<{ ok: true; overnight: OvernightView }>('POST', '/api/overnight/config', { stateDir }),
+  saveOvernightPlan: (plan: { goals: string; baseGoals: string; newTasks: string }) => request<{ ok: true; overnight: OvernightView }>('POST', '/api/overnight/plan', plan),
+  runOvernight: () => request<{ ok: true; overnight: OvernightView }>('POST', '/api/overnight/run'),
+  stopOvernight: () => request<{ ok: true; overnight: OvernightView }>('POST', '/api/overnight/stop'),
   command: (id: string, name: string, arg: string) =>
     request<{ result: import('../../shared/claudeCommands.ts').CommandResult }>('POST', `/api/agents/${enc(id)}/command`, { name, arg }),
   outputs: (id: string) => request<{ outputs: import('../../daemon/outputs/types.ts').AgentOutputs }>('GET', `/api/agents/${enc(id)}/outputs`),

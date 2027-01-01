@@ -12,6 +12,7 @@ export const TOWER_HOOK_EVENTS: ReadonlyArray<{ event: string; matcher: boolean 
   { event: 'PreToolUse', matcher: true },
   { event: 'PostToolUse', matcher: true },
   { event: 'UserPromptSubmit', matcher: false },
+  { event: 'Notification', matcher: false },
   { event: 'Stop', matcher: false },
   { event: 'SessionStart', matcher: false },
   { event: 'SessionEnd', matcher: false },
@@ -89,8 +90,13 @@ function backup(file: string, backupsDir: string): string | undefined {
   return target;
 }
 
-export function hookCommand(installDir: string): string {
-  return `node "${join(installDir, 'claude-hook.mjs').replace(/\\/g, '/')}"`;
+/** Set by the installed desktop app to its bundled node.exe, so hooks run without Node on PATH. */
+export const HOOK_NODE_ENV = 'WAYSTATION_HOOK_NODE';
+
+export function hookCommand(installDir: string, env: Readonly<Record<string, string | undefined>> = process.env): string {
+  const bundledNode = env[HOOK_NODE_ENV];
+  const node = bundledNode ? `"${bundledNode.replace(/\\/g, '/')}"` : 'node';
+  return `${node} "${join(installDir, 'claude-hook.mjs').replace(/\\/g, '/')}"`;
 }
 
 export function installHooks(p: InstallerPaths): { backup?: string; command: string } {
@@ -103,6 +109,17 @@ export function installHooks(p: InstallerPaths): { backup?: string; command: str
   const backupFile = backup(p.settingsFile, p.backupsDir);
   writeSettingsAtomic(p.settingsFile, mergeTowerHooks(current, command));
   return { backup: backupFile, command };
+}
+
+/**
+ * Copies the current hook scripts over an existing install, so a Waystation update reaches sessions without the
+ * operator reinstalling hooks. Settings are not touched. Returns false when hooks are not installed.
+ */
+export function refreshHookFiles(p: InstallerPaths): boolean {
+  if (!hooksInstalled(p.settingsFile) || !existsSync(p.installDir)) return false;
+  const sourceDir = dirname(fileURLToPath(import.meta.url));
+  for (const name of HOOK_FILES) copyFileSync(join(sourceDir, name), join(p.installDir, name));
+  return true;
 }
 
 export function uninstallHooks(p: InstallerPaths): { backup?: string } {

@@ -1,10 +1,13 @@
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const LOCAL_APP_DATA = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local');
 
 /** Runtime state lives outside OneDrive to avoid sync churn and SQLite lock issues. */
-export const TOWER_HOME = process.env.AGENT_TOWER_HOME ?? join(LOCAL_APP_DATA, 'agent-tower');
+const DEFAULT_HOME = join(LOCAL_APP_DATA, 'agent-tower');
+export const TOWER_HOME = process.env.AGENT_TOWER_HOME ?? DEFAULT_HOME;
+/** False for test and demo copies, which run with their own data folder. The desktop app always passes the folder. */
+export const usesDefaultHome = resolve(TOWER_HOME) === resolve(DEFAULT_HOME);
 
 export const paths = {
   towerHome: TOWER_HOME,
@@ -25,6 +28,10 @@ export const paths = {
   docsDir: join(TOWER_HOME, 'library', 'docs'),
   /** Files attached to schedules as resources, one folder per schedule. */
   resourcesDir: join(TOWER_HOME, 'library', 'resources'),
+  /** Research projects: one folder each, holding its sources, notes and conversation. */
+  researchDir: join(TOWER_HOME, 'research'),
+  /** Search index over vaults and research projects. Rebuilt from the files when it is missing. */
+  libraryIndexFile: join(TOWER_HOME, 'library-index.db'),
   /** Images pasted into the message composer; messages reference them by path. */
   attachmentsDir: join(TOWER_HOME, 'attachments'),
   /** Per-launch generated plugin folders (the skills an agent was given). */

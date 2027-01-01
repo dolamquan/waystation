@@ -35,7 +35,7 @@ export function AgentDiscovery({ agents, onSelect, notify }: {
     <div className="workspace-note"><Icon name="info" size={16} /><span>Detected runtimes appear in Overview, the station and history. Conversation access, launching, teams and schedules require a provider integration. An editor runtime can serve several conversations.</span></div>
     <ul className="ops-list setup-list">{rules.map(rule => {
       const running = agents.filter(agent => agent.providerId === rule.id);
-      return <li className="ops-row" key={rule.id}><span className="prereq-mark"><Icon name="terminal" size={20} /></span><div className="ops-row-main"><strong>{rule.label}</strong><small>{[...rule.executables, ...rule.packages].join(', ')} · {running.length ? `${running.length} running` : 'No running process detected'}</small></div>{running.map(agent => <button className="btn btn-small" key={agent.id} onClick={() => onSelect(agent.id)}>View{running.length > 1 ? ` ${agent.pid}` : ''}</button>)}{rule.id.startsWith('custom-') && <button className="icon-btn" aria-label={`Remove ${rule.label} discovery rule`} disabled={busy} onClick={() => void act(() => request('POST', `/api/discovery/${encodeURIComponent(rule.id)}/remove`), 'Discovery rule removed. The agent keeps running.')}><Icon name="trash" size={16} /></button>}</li>;
+      return <li className="ops-row" key={rule.id}><span className="prereq-mark"><Icon name="terminal" size={16} /></span><div className="ops-row-main"><strong>{rule.label}</strong><small>{[...rule.executables, ...rule.packages].join(', ')} · {running.length ? `${running.length} running` : 'No running process detected'}</small></div>{running.map(agent => <button className="btn btn-small" key={agent.id} onClick={() => onSelect(agent.id)}>View{running.length > 1 ? ` ${agent.pid}` : ''}</button>)}{rule.id.startsWith('custom-') && <button className="icon-btn" aria-label={`Remove ${rule.label} discovery rule`} disabled={busy} onClick={() => void act(() => request('POST', `/api/discovery/${encodeURIComponent(rule.id)}/remove`), 'Discovery rule removed. The agent keeps running.')}><Icon name="trash" size={16} /></button>}</li>;
     })}</ul>
     <form className="detail-manage-form" onSubmit={event => {
       event.preventDefault();
@@ -52,11 +52,3 @@ export function AgentDiscovery({ agents, onSelect, notify }: {
     </form>
   </section></>;
 }
-
-/** Unknown usage is visible without being counted as zero spend or zero tokens. */
-export function ObservedUsage({ agents, onSelect }: { readonly agents: readonly Agent[]; readonly onSelect: (id: string) => void }) {
-  const observed = agents.filter(agent => agent.observation);
-  if (!observed.length) return null;
-  return <section className="workspace-panel" aria-label="External agent runtimes"><div className="section-heading"><div><h2>External runtimes<span className="section-count">{observed.length}</span></h2><p>These runtimes do not expose per-session usage. Account allowances appear above; launch an agent in Waystation to record its tokens and activity.</p></div></div><ul className="ops-list">{observed.map(agent => <li className="ops-row" key={agent.id}><div className="ops-row-main"><strong>{agent.name}</strong><small>{providerLabel(agent)} · {agent.observation?.processName} · PID {agent.pid}</small></div><span className="status-pill">Observe only</span><button className="btn btn-small" onClick={() => onSelect(agent.id)}>View agent</button></li>)}</ul></section>;
-}
-
