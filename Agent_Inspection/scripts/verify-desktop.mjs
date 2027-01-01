@@ -123,7 +123,8 @@ try {
   const initialInfo = readDaemon(home);
   assert.ok(await probeDaemon(initialInfo));
   const preferences = await page.evaluate(() => window.waystationDesktop.getSettings());
-  assert.equal(preferences.version, '0.1.0');
+  const manifest = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
+  assert.equal(preferences.version, manifest.version);
   assert.equal(preferences.ownsDaemon, true);
   const isolation = await page.evaluate(() => ({ node: typeof window.process, require: typeof window.require, bridge: Object.keys(window.waystationDesktop) }));
   assert.equal(isolation.node, 'undefined'); assert.equal(isolation.require, 'undefined');
