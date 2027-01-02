@@ -47,7 +47,7 @@ export class AgentPlatform {
   releaseEvidence?: (deploymentId: string) => ReleaseEvidence[];
   /** Transport for MCP discovery and verification (injectable for tests). */
   mcpSend: typeof fetch = fetch;
-  constructor(private readonly deps: LibraryDeps, private readonly architectures: ArchitectureStore, private readonly brains: BrainConnections, private readonly resources: AgentResources, private readonly runs: AgentRuns) { runs.prepareDraft = (doc, nodeId) => this.expand(doc, nodeId).definition; runs.authorizeRetry = execution => { if (this.deployment(execution.deploymentId).status !== 'active') throw new LibraryInputError('Resume this deployment before retrying work.'); }; }
+  constructor(private readonly deps: LibraryDeps, private readonly architectures: ArchitectureStore, private readonly brains: BrainConnections, private readonly resources: AgentResources, private readonly runs: AgentRuns) { runs.prepareDraft = (doc, nodeId) => this.expand(doc, nodeId).definition; runs.authorizeRetry = execution => { if (!this.deployments().some(d => d.id === execution.deploymentId)) throw new LibraryInputError('This deployment was removed, so its runs cannot be retried. Deploy the agent again to start new work.'); if (this.deployment(execution.deploymentId).status !== 'active') throw new LibraryInputError('Resume this deployment before retrying work.'); }; }
   start(): void { if (!this.timer) { this.timer = setInterval(() => { void this.tick(); }, 1000); this.timer.unref(); } }
   shutdown(): void { if (this.timer) clearInterval(this.timer); this.timer = undefined; }
   state(project: string): AgentPlatformState {
@@ -275,7 +275,7 @@ export class AgentPlatform {
     const doc = this.architectures.get(architectureId).document; if (raw.expectedRevision !== doc.revision) throw new LibraryInputError('The draft changed. Review it before deploying.');
     const { definition, capabilities, environment } = this.preview(architectureId, nodeId, raw.environmentId); const node = definition.nodes.find(n => n.id === nodeId)!;
     const previous = this.deployments().filter(d => d.architectureId === architectureId && d.nodeId === nodeId);
-    const d: AgentDeployment = { id: randomUUID(), architectureId, architectureTitle: doc.title, nodeId, name: node.name, project: doc.project, version: Math.max(0, ...previous.map(p => p.version)) + 1, revision: doc.revision, environmentId: environment.id, environmentName: environment.name, status: 'active', createdAt: Date.now(), harness: node.runtime!.kind, provider: node.runtime!.kind === 'api' ? this.brains.list(doc.project).find(c => c.id === node.runtime!.connectionId)!.provider : node.provider || 'claude', model: node.model || 'Provider default', capabilities, definition, environment: structuredClone(environment), release: 'candidate' };
+    const d: AgentDeployment = { id: randomUUID(), architectureId, architectureTitle: doc.title, nodeId, name: node.name, project: doc.project, version: Math.max(this.runs.highestVersion(architectureId, nodeId), ...previous.map(p => p.version)) + 1, revision: doc.revision, environmentId: environment.id, environmentName: environment.name, status: 'active', createdAt: Date.now(), harness: node.runtime!.kind, provider: node.runtime!.kind === 'api' ? this.brains.list(doc.project).find(c => c.id === node.runtime!.connectionId)!.provider : node.provider || 'claude', model: node.model || 'Provider default', capabilities, definition, environment: structuredClone(environment), release: 'candidate' };
     this.deps.store.saveRecord('agent_deployments', d); this.deps.audit('agent_deploy', d.id, { version: d.version, revision: d.revision, release: 'candidate' }); return d;
   }
 
@@ -362,6 +362,29 @@ export class AgentPlatform {
   deployment(id: string): AgentDeployment { const d = this.deps.store.loadRecord<AgentDeployment>('agent_deployments', id); if (!d) throw new LibraryInputError('Deployment not found.'); return d; }
   private summary(d: AgentDeployment): DeploymentSummary { const { definition: _, environment: __, ...summary } = d; return summary; }
   setStatus(id: string, status: unknown): AgentDeployment { if (status !== 'active' && status !== 'paused') throw new LibraryInputError('Choose active or paused.'); const d = this.deployment(id); d.status = status; this.deps.store.saveRecord('agent_deployments', d); this.deps.audit('agent_deployment_status', d.id, { status }); return d; }
+  /**
+   * Removes one version with its conversations. Runs stay in Agent activity. Triggers that follow production belong to
+   * the agent, so they move to a remaining version and keep their keys; the rest are deleted with their credentials.
+   */
+  removeDeployment(id: string): { removed: string; movedTriggers: number } {
+    const d = this.deployment(id); const { store } = this.deps;
+    // First: its cases are runs too, and cancelling one of those only starts the next case.
+    if (store.loadRecords<{ id: string; status: string; deployment: { id: string } }>('agent_experiments').some(e => e.status === 'running' && e.deployment.id === id)) throw new LibraryInputError('An evaluation is using this deployment. Finish or cancel it under Evaluation, then remove the deployment.');
+    if (this.runs.unfinishedForDeployment(id)) throw new LibraryInputError('This deployment has a run in progress. Finish or cancel it under Runs & traces, then remove the deployment.');
+    const others = this.deployments().filter(o => o.id !== id && this.sameAgent(o, d.architectureId, d.nodeId));
+    const live = this.production(d.architectureId, d.nodeId); const heir = live && live.id !== id ? live : others[0];
+    const triggers = store.loadRecords<AgentTrigger>('agent_triggers').filter(t => t.deploymentId === id);
+    const moved = heir ? triggers.filter(t => t.follow === 'production') : [];
+    for (const t of moved) store.saveRecord('agent_triggers', { ...t, deploymentId: heir!.id });
+    for (const t of triggers.filter(t => !moved.includes(t))) { this.deps.secrets.deleteUnder(`agent-trigger:${t.id}:`); store.deleteRecord('agent_triggers', t.id); }
+    const conversations = new Set(store.loadRecords<AgentConversationRecord>('agent_conversations').filter(c => c.deploymentId === id).map(c => c.id));
+    for (const link of store.loadRecords<{ id: string; conversationId: string }>('agent_chat_links').filter(l => conversations.has(l.conversationId))) store.deleteRecord('agent_chat_links', link.id);
+    for (const conversation of conversations) store.deleteRecord('agent_conversations', conversation);
+    // Last, so an interrupted removal leaves a deployment that can be removed again.
+    store.deleteRecord('agent_deployments', id);
+    this.deps.audit('agent_deployment_remove', id, { version: d.version, stage: this.stage(d), conversations: conversations.size, movedTriggers: moved.length, deletedTriggers: triggers.length - moved.length });
+    return { removed: id, movedTriggers: moved.length };
+  }
   detail(id: string): DeploymentDetail { const deployment = this.deployment(id); return { deployment, conversations: this.deps.store.loadRecords<AgentConversationRecord>('agent_conversations').filter(c => c.deploymentId === id).map(c => this.conversation(c.id)), runs: this.runs.list().filter(r => r.deploymentId === id), triggers: this.deps.store.loadRecords<AgentTrigger>('agent_triggers').filter(t => t.deploymentId === id) }; }
   createConversation(deploymentId: string, raw: Record<string, unknown>): AgentConversationRecord {
     const d = this.deployment(deploymentId); if (d.status !== 'active') throw new LibraryInputError('Resume this deployment before starting a conversation.');

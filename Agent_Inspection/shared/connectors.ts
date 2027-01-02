@@ -3,6 +3,8 @@ export type ConnectorProvider = 'gmail' | 'drive' | 'slack' | 'discord' | 'whats
 export interface ConnectorTool {
   name: string; label: string; description: string; write: boolean; scopes: string[];
   inputSchema: Record<string, unknown>;
+  /** Only for what the operator does in Waystation: an approval of it would not show what it changes. Never granted to an agent. */
+  operatorOnly?: boolean;
 }
 export interface ConnectorDefinition {
   id: ConnectorProvider; name: string; description: string; auth: 'oauth' | 'token'; docs: string;
@@ -29,6 +31,8 @@ const notionId = { type: 'string', pattern: '^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0
 const tool = (name: string, label: string, write: boolean, scopes: string[], inputSchema: Record<string, unknown>, description = label): ConnectorTool => ({ name, label, description, write, scopes, inputSchema });
 const gmailRead = ['https://www.googleapis.com/auth/gmail.readonly'];
 const driveRead = ['https://www.googleapis.com/auth/drive.readonly'];
+/** Only what changes words and paragraphs; Google checks the details. */
+const docRequest = { type: 'object', minProperties: 1, maxProperties: 1, additionalProperties: false, properties: Object.fromEntries(['insertText', 'deleteContentRange', 'updateParagraphStyle', 'createParagraphBullets', 'deleteParagraphBullets'].map((name) => [name, { type: 'object' }])) };
 export const CONNECTOR_PROVIDERS: ConnectorDefinition[] = [
   { id: 'gmail', name: 'Gmail', description: 'Find and read email; send with a separate permission.', auth: 'oauth', docs: 'https://developers.google.com/identity/protocols/oauth2/native-app', setup: 'Create a Google Desktop OAuth client, enable Gmail API, and add your account as a test user when the consent screen is in testing. Gmail scopes may require Google verification for distribution.', tools: [
     tool('gmail_search', 'Search email', false, gmailRead, schema({ query: str, limit }, ['query'])),
@@ -40,6 +44,8 @@ export const CONNECTOR_PROVIDERS: ConnectorDefinition[] = [
     tool('drive_metadata', 'Read file metadata', false, driveRead, schema({ fileId: str }, ['fileId'])),
     tool('drive_export', 'Export document as text', false, driveRead, schema({ fileId: str }, ['fileId']), 'Export a Google document as plain text. Binary files and spreadsheets need a different export adapter.'),
     tool('drive_save_doc', 'Create a Google Doc', true, ['https://www.googleapis.com/auth/drive.file'], schema({ title: { ...str, maxLength: 200 }, text: { type: 'string', minLength: 1, maxLength: 400000 } }, ['title', 'text']), 'Create a Google Doc from Markdown. It cannot change documents made elsewhere.'),
+    { ...tool('drive_doc_read', 'Read a Google Doc with its layout', false, driveRead, schema({ documentId: str }, ['documentId']), 'Read the structure of a Google Doc. Needs the Google Docs API.'), operatorOnly: true },
+    { ...tool('drive_doc_edit', 'Change a Google Doc', true, ['https://www.googleapis.com/auth/documents'], schema({ documentId: str, revisionId: str, requests: { type: 'array', minItems: 1, maxItems: 500, items: docRequest } }, ['documentId', 'revisionId', 'requests']), 'Change the text of an existing Google Doc, when nobody changed it since revisionId. Needs the Google Docs API.'), operatorOnly: true },
   ] },
   { id: 'slack', name: 'Slack', description: 'Read public channels and send messages as the authorized user.', auth: 'oauth', docs: 'https://docs.slack.dev/authentication/using-pkce/', setup: 'Create a Slack app, enable PKCE, add the shown localhost redirect URL and requested user scopes. This uses user_scope, because Slack desktop redirects cannot request bot scopes.', tools: [
     tool('slack_channels', 'List public channels', false, ['channels:read'], schema({ limit })),

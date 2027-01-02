@@ -46,7 +46,7 @@ Design edits do not start work. Explicit runs execute the selected entry agent a
 
 ## Running workflows
 
-- The section bar shows the everyday path (design, capabilities, connections, secrets, activity). **Show advanced** adds evaluation, code execution, releases, environments and app access; the choice is remembered per browser.
+- The section bar shows the everyday path (design, capabilities, connections, secrets, activity, agents). **Show advanced** adds evaluation, code execution, environments and app access; the choice is remembered per browser.
 - **Run workflow** explains why it is disabled (no task yet, unsaved drafts, a run in progress).
 - When an approval is pending, the reviewer can write feedback and reject. A **Rejected** connection to an agent passes that agent the feedback together with the draft, so a rejected link back to a writer becomes a revision loop (bounded by the workflow step limit). A rejected link to an output delivers the plain draft.
 - File outputs never overwrite existing files. Use `{runId}` (and optionally `{date}`, as `YYYY-MM-DD`) in the path, e.g. `reports/{date}-{runId}.md`; workflow checks warn when a file path has no `{runId}`.

@@ -3,6 +3,7 @@ import { EVIDENCE_MARK, takeQuotes } from '../../../../shared/evidence.ts';
 import { researchBlocks, type Cell } from '../../../../shared/researchText.ts';
 import { CitedText } from './CitedText.tsx';
 import type { NoteLinks } from './noteContext.ts';
+import { DocCard } from './DocCard.tsx';
 import { Equation } from './Equation.tsx';
 import { PaperPage, Picture } from './Picture.tsx';
 import { Visual } from './Visual.tsx';
@@ -20,6 +21,7 @@ export const ResearchText = memo(function ResearchText({ text, projectId, source
       case 'visual': return <Visual key={`${index}-${block.id}`} projectId={projectId} id={block.id} caption={block.caption.replace(EVIDENCE_MARK, '')}>{caption(block.caption)}</Visual>;
       case 'image': return <Picture key={`${index}-${block.id}`} projectId={projectId} id={block.id} caption={block.caption.replace(EVIDENCE_MARK, '')}>{caption(block.caption)}</Picture>;
       case 'figure': return <PaperPage key={`${index}-${block.source}-${block.page}`} projectId={projectId} source={block.source} page={block.page} caption={block.caption.replace(EVIDENCE_MARK, '')}>{caption(block.caption)}</PaperPage>;
+      case 'document': return <DocCard key={`${index}-${block.source}`} projectId={projectId} source={block.source} />;
       case 'table': return <div key={index} className="research-table" role="region" aria-label="Table" tabIndex={0}><table>
         <thead><tr>{block.head.map((value, column) => <th key={column} scope="col">{cell(value)}</th>)}</tr></thead>
         <tbody>{block.rows.map((row, at) => <tr key={at}>{row.map((value, column) => <td key={column}>{cell(value)}</td>)}</tr>)}</tbody>

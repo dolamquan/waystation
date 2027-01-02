@@ -75,6 +75,9 @@ export class AgentRuns {
   private record(id: string): StoredAgentRun { const r = this.deps.store.loadRecord<StoredAgentRun>('agent_runs', id); if (!r) throw new LibraryInputError('Agent run not found.'); return r; }
   private public(run: StoredAgentRun): AgentRun { const { definition: _, execution: __, allowUncertainReplay: ___, activeToolOffset: ____, ...view } = run; return view; }
   /** True while any run started from this workflow is queued, running or waiting. */
+  unfinishedForDeployment(deploymentId: string): number { return this.records().filter(r => r.deploymentId === deploymentId && running(r)).length; }
+  /** Highest deployed version recorded for an agent, so a removed version's number is never given to a new one. */
+  highestVersion(architectureId: string, nodeId: string): number { return Math.max(0, ...this.records().filter(r => r.architectureId === architectureId && r.nodeId === nodeId).map(r => r.deploymentVersion ?? 0)); }
   hasActiveWork(architectureId: string): boolean { return this.records().some(r => r.architectureId === architectureId && running(r)); }
   list(): AgentRun[] { return this.records().sort((a, b) => b.createdAt - a.createdAt).slice(0, 500).map(r => ({ ...this.public(r), events: [], input: r.input.slice(0, 500), output: r.output?.slice(0, 1000), pending: r.pending ? { ...r.pending, detail: '' } : undefined })); }
   get(id: string): AgentRun { return this.public(this.record(id)); }

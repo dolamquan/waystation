@@ -32,16 +32,16 @@ function GoogleConnect({ redirectUri, onRefresh }: { readonly redirectUri: strin
       <div><a className="btn btn-go" href={signIn} target="_blank" rel="noopener noreferrer">Continue to Google</a> <button type="button" className="btn" onClick={() => setSignIn('')}>Back</button></div></div>;
   }
   return <form className="research-google" onSubmit={(event) => void submit(event)}>
-    <p>A document shared with "Anyone with the link" needs no sign-in: paste its link above. To use private documents and save notes as Google Docs, connect your account once.</p>
+    <p>A document shared with "Anyone with the link" needs no sign-in: paste its link above. To use private documents, edit documents from the chat and save notes as Google Docs, connect your account once.</p>
     <details><summary>How to get a client ID and secret (about 5 minutes)</summary><ol>
-      <li>In the <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud console</a>, create a project and turn on the <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Google Drive API</a>.</li>
+      <li>In the <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud console</a>, create a project. Turn on the <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Google Drive API</a> and the <a href="https://console.cloud.google.com/apis/library/docs.googleapis.com" target="_blank" rel="noopener noreferrer">Google Docs API</a>.</li>
       <li>Set up the <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">consent screen</a> as External, and add your own address as a test user.</li>
       <li>Under Clients, create an OAuth client of the type "Desktop app". Copy its ID and secret here.</li>
       <li>If you choose "Web application" instead, register this redirect address: <code>{redirectUri}</code></li>
     </ol><p>While Google lists your app as "Testing", it ends the sign-in after 7 days, and you connect again.</p></details>
     <label>Client ID<input className="text-input" value={clientId} onChange={(event) => setClientId(event.target.value)} autoComplete="off" spellCheck={false} required /></label>
     <label>Client secret<input className="text-input" type="password" value={clientSecret} onChange={(event) => setClientSecret(event.target.value)} autoComplete="off" required /></label>
-    <p className="research-hint">Google will ask you to allow reading your Drive files and creating new ones. Only what you do here uses this sign-in. The research agent sees a document once you add it.</p>
+    <p className="research-hint">Google will ask you to allow reading your Drive files, creating new ones, and editing your Google Docs. The research agent can read a document once you add it. It can only suggest changes: nothing is written until you click Apply.</p>
     {error && <p className="research-error" role="alert">{error}</p>}
     <button className="btn btn-go" disabled={!clientId.trim() || !clientSecret.trim()}>Prepare sign-in</button>
   </form>;
@@ -73,6 +73,7 @@ export function GoogleSource({ sources, busy, onAdd }: Props) {
       <input className="text-input" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search Google Docs" placeholder="Search your Google Docs" />
       <button type="button" className="btn btn-small" onClick={disconnect}>Disconnect</button>
     </div>
+    {!state.canEdit && <p className="research-hint">This sign-in cannot edit documents from the chat. Disconnect and connect again to allow it.</p>}
     {error && <p className="research-error" role="alert">{error} If the sign-in is old, disconnect and connect again.</p>}
     {!docs && !error && <p role="status">Reading your documents…</p>}
     <ul className="research-papers" aria-label="Google Docs">

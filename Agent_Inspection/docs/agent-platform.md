@@ -8,7 +8,7 @@ Open **Architecture** in the sidebar. Its sections now cover the design, deploye
 2. In **Secrets**, save your API key once. In **Connections**, select the project and add a **Tavily** connection using **Saved secret**, or enter a connection-specific key. The key field clears after saving. This section also stores HTTP authorization headers and PostgreSQL passwords; model keys remain in **LLM connections** in the design view.
 3. In **Capabilities**, publish a **Tavily integration** using that connection. Configure the function name, search depth, result limit, and optional domain filters. Its enabled action is search. **Run capability test** makes a real request and may consume API credits.
 4. Publish a **Skill** with research instructions and required function names, for example `tavily_search`. Publish a **Memory backend** using SQLite or PostgreSQL. PostgreSQL's explicit initialize/test action creates only its configured keyed-memory table; it does not provision a server or query arbitrary business tables.
-5. Return to the agent in **Architecture design**. Under **Capabilities & deployment**, attach each exact published version. Select a deployment environment and press **Deploy agent**. Missing skill/tool dependencies, duplicate function names, incompatible policies, and blocked network hosts prevent deployment.
+5. Return to the agent in **Architecture design**. Select the agent and open **Inspector**. Expand **Reusable capabilities** at the bottom and attach each exact published version, then press **Deploy** at the top. With more than one environment, choose it there too. Missing skill/tool dependencies, duplicate function names, incompatible policies, and blocked network hosts prevent deployment.
 6. In **Agents**, open the deployment's **Chat** tab and send a task. Follow tool calls in **Runs & traces**, or open the run in **Agent activity**. Model, tool, memory, approval, output and error events share the same execution history.
 
 Tavily uses the documented [Search endpoint](https://docs.tavily.com/documentation/api-reference/endpoint/search): a server-side Bearer credential and a POST request. The model supplies only a validated query; saved search defaults remain operator controlled. No third-party SDK or Tavily account is provisioned automatically.
@@ -18,6 +18,8 @@ Tavily uses the documented [Search endpoint](https://docs.tavily.com/documentati
 An Architecture document is a draft with revision history. Each deployment stores an immutable graph snapshot, exact capability versions, model selection, and an environment snapshot. Publishing a new capability or changing a draft/environment does not update existing deployments. Explicitly attach a newer capability version and deploy again when ready. The previous deployment and its conversations remain available.
 
 The **Agents** list covers deployments across all architectures and projects. Its detail view shows the actual bindings: model, harness, local server, tools, memory, skills, interfaces, state and trace storage. Graph resource connections still work alongside reusable capability attachments. Draft **Run agent** tests also expand the pinned capabilities.
+
+**Remove deployment** permanently deletes one version and its conversations, after a confirmation that lists what goes. It is refused while that version has an unfinished run or evaluation. Past runs stay in Agent activity, but cannot be retried. Triggers that follow production move to the production version (or the newest remaining one) and keep their keys; pinned triggers, and all triggers of the last version, are deleted with their credentials. Version numbers used by a run are not given out again.
 
 **Pause deployment** blocks new chat messages, API submissions, and retries. Work already accepted into the queue continues. **Cancel run** stops one queued or active attempt. A retry uses that attempt's original graph, environment and conversation context, with current credential values. Retrying a failed chat turn can supply its missing assistant reply without silently modifying other successful turns.
 
@@ -118,6 +120,7 @@ Useful operator API endpoints (normal access-token and origin checks apply):
 | `POST /api/architectures/:id/nodes/:node/deploy` | Deploy against `expectedRevision` and an optional `environmentId`. |
 | `GET /api/agent-deployments`, `/:id` | List deployments or inspect one with conversations, runs and triggers. |
 | `POST /api/agent-deployments/:id/status` | Set `active` or `paused`. |
+| `POST /api/agent-deployments/:id/remove` | Permanently remove a version, its conversations and its own triggers. |
 | `POST /api/agent-deployments/:id/runs` | Submit `{ "text": "task" }` to a deployment. |
 | `POST /api/agent-deployments/:id/conversations` | Create a persistent conversation. |
 | `GET /api/agent-conversations/:id` | Read a thread with completed replies reconciled from runs. |

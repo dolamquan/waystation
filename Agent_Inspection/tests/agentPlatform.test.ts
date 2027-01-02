@@ -24,6 +24,46 @@ function setup(send: typeof fetch, file = ':memory:') {
 const done = (run: AgentRun) => ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(run.status);
 
 describe('agent platform', () => {
+  describe('removing a deployment', () => {
+    const answer = () => vi.fn<typeof fetch>(async () => response('Done.'));
+    const close = async (s: ReturnType<typeof setup>) => { s.platform.shutdown(); await s.runs.shutdown(); s.store.close(); };
+    const deploy = (s: ReturnType<typeof setup>) => s.platform.deploy(s.doc.id, 'agent', { expectedRevision: 1 });
+    it('deletes the version, its conversations, triggers and keys, but keeps its runs and never reuses its number', async () => {
+      const s = setup(answer());
+      try {
+        const d = deploy(s); const c = s.platform.createConversation(d.id, {}); const { run } = s.platform.message(c.id, { text: 'Hello' }); await wait(() => done(s.runs.get(run.id)));
+        const hook = s.platform.saveTrigger(d.id, { name: 'Hook', kind: 'webhook', text: 'Go' }); const { token } = s.platform.webhookKey(hook.id);
+        expect(s.platform.removeDeployment(d.id)).toEqual({ removed: d.id, movedTriggers: 0 });
+        expect(s.platform.deployments()).toEqual([]); expect(() => s.platform.detail(d.id)).toThrow(/not found/); expect(() => s.platform.conversation(c.id)).toThrow(/not found/);
+        expect(() => s.platform.invokeWebhook(hook.id, token)).toThrow(/Invalid/); expect(s.deps.secrets.get(`agent-trigger:${hook.id}:hash`)).toBeUndefined();
+        expect(s.runs.get(run.id).output).toBe('Done.'); expect(() => s.runs.retry(run.id)).toThrow(/was removed/);
+        expect(s.deps.audit).toHaveBeenCalledWith('agent_deployment_remove', d.id, expect.objectContaining({ version: 1 }));
+        expect(deploy(s).version).toBe(2); expect(() => s.platform.removeDeployment(d.id)).toThrow(/not found/);
+      } finally { await close(s); }
+    });
+    it('moves triggers that follow production to a remaining version with the same key, and deletes pinned ones', async () => {
+      const s = setup(answer());
+      try {
+        const v1 = deploy(s); const follows = s.platform.saveTrigger(v1.id, { name: 'Follows', kind: 'webhook', text: 'Go' }); const pinned = s.platform.saveTrigger(v1.id, { name: 'Pinned', kind: 'webhook', text: 'Go', follow: 'pinned' });
+        const { token } = s.platform.webhookKey(follows.id); s.platform.saveTrigger(v1.id, { enabled: true }, follows.id);
+        const v2 = deploy(s); s.platform.promote(v2.id, { override: 'Checked by hand today' }); const v3 = deploy(s);
+        expect(s.platform.removeDeployment(v1.id).movedTriggers).toBe(1);
+        expect(s.platform.detail(v2.id).triggers.map(t => t.id)).toEqual([follows.id]); expect(s.platform.detail(v3.id).triggers).toEqual([]);
+        expect(s.store.loadRecord('agent_triggers', pinned.id)).toBeUndefined();
+        const { runId } = s.platform.invokeWebhook(follows.id, token); await wait(() => done(s.runs.get(runId))); expect(s.runs.get(runId).deploymentId).toBe(v2.id);
+      } finally { await close(s); }
+    });
+    it('refuses while a run or an evaluation is unfinished', async () => {
+      let release = () => {}; const s = setup(vi.fn<typeof fetch>(() => new Promise(resolve => { release = () => resolve(response('Late')); })));
+      try {
+        const d = deploy(s); const run = s.platform.run(d.id, 'Slow'); expect(() => s.platform.removeDeployment(d.id)).toThrow(/run in progress/);
+        s.store.saveRecord('agent_experiments', { id: 'exp', status: 'running', deployment: { id: d.id } }); expect(() => s.platform.removeDeployment(d.id)).toThrow(/evaluation/);
+        await wait(() => s.runs.get(run.id).status === 'running'); release(); await wait(() => done(s.runs.get(run.id)));
+        s.store.saveRecord('agent_experiments', { id: 'exp', status: 'running', deployment: { id: d.id } }); expect(() => s.platform.removeDeployment(d.id)).toThrow(/evaluation/);
+        s.store.saveRecord('agent_experiments', { id: 'exp', status: 'completed', deployment: { id: d.id } }); expect(s.platform.removeDeployment(d.id).removed).toBe(d.id);
+      } finally { release(); await close(s); }
+    });
+  });
   it('caps conversations at 100 user turns even when prior turns failed without replies', async () => {
     const s = setup(vi.fn(async () => new Response('{}', { status: 400 })));
     try {

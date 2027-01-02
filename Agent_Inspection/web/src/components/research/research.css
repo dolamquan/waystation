@@ -249,3 +249,39 @@ button.research-doc-title:hover { background: var(--panel-2); }
   .research-doc-body { padding-inline: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .research-working i { animation: none; } }
+
+/* Google documents in the chat */
+.research-gdoc > header, .research-docedit > header { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.research-gdoc > header > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.research-gdoc > header .icon-btn { flex: none; width: 28px; height: 28px; }
+.research-gdoc > .research-error, .research-docedit > .research-error { margin: 8px 12px; }
+.research-gdoc-body { max-height: 440px; overflow: auto; padding: 14px 16px; font-size: 14px; line-height: 1.6; }
+.research-gdoc-body[data-loading] { height: 440px; }
+.research-gdoc-large .research-gdoc-body { max-height: 78vh; padding: 24px clamp(16px, 6vw, 72px); font-size: 15px; }
+.research-gdoc-line { position: relative; border-radius: 4px; }
+.research-gdoc-line > :is(p, h3, h4, h5, h6) { margin: 0 0 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.research-gdoc-line > :is(h3, h4, h5, h6) { margin-top: 12px; font-weight: 600; line-height: 1.3; }
+.research-gdoc-line[data-style='title'] > h3 { font-size: 1.6em; }
+.research-gdoc-line[data-style='h1'] > h3 { font-size: 1.35em; }
+.research-gdoc-line[data-style='h2'] > h4 { font-size: 1.18em; }
+.research-gdoc-line > :is(h5, h6) { font-size: 1.05em; }
+.research-gdoc-line[data-style='subtitle'] > p { color: var(--muted); }
+.research-gdoc-line > [title] { cursor: text; }
+.research-gdoc-line:has(> [title]):hover { background: var(--panel-2); }
+.research-gdoc-line > .icon-btn { position: absolute; top: 0; right: 0; width: 24px; height: 24px; opacity: 0; }
+.research-gdoc-line > .icon-btn:focus-visible, .research-gdoc-line:hover > .icon-btn { opacity: 1; }
+.research-gdoc-marker { position: absolute; margin-left: -18px; color: var(--muted); }
+.research-gdoc-body img { display: block; max-width: 100%; }
+.research-gdoc-edit { margin: 4px 0 10px; }
+.research-gdoc-edit textarea { display: block; width: 100%; max-height: 50vh; font: inherit; }
+.research-gdoc-edit > div, .research-docedit > footer { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.research-docedit > header > div { min-width: 0; }
+.research-docedit > header small { display: block; color: var(--muted); font-size: 12px; }
+.research-docedit-changes { padding: 4px 12px; font-size: 13.5px; }
+.research-docedit-changes p { margin: 8px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.research-docedit-changes p + p { padding-top: 8px; border-top: 1px solid var(--line); }
+.research-docedit-changes small { display: block; color: var(--muted); font-size: 12px; }
+.research-docedit-changes del { background: var(--red-soft); color: var(--red-text); }
+.research-docedit-changes ins { background: var(--green-soft); color: var(--green-text); text-decoration: none; }
+.research-docedit > footer { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.research-docedit > footer [data-status='applied'] { color: var(--green-text); }

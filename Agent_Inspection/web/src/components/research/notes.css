@@ -73,7 +73,7 @@
 /* ---------- Toolbar ---------- */
 .rich-toolbar.research-toolbar { width: 100%; padding: 4px 10px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--bg-2); color: var(--text-2); }
 .research-toolbar :is(button, select):hover:not(:disabled) { background: var(--panel-3); color: var(--text); }
-.research-toolbar select option { background: var(--panel); color: var(--text); }
+.research-toolbar select option { background: var(--panel-solid); color: var(--text); }
 .research-toolbar .rich-divider { background: var(--line-strong); }
 .research-toolbar .rich-link { border-color: var(--line); }
 .research-toolbar .rich-link input { background: var(--panel); color: var(--text); }

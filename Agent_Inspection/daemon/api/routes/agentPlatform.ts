@@ -62,6 +62,7 @@ export function agentPlatformRoutes(tower: Tower): Route[] {
     r('GET', '/api/agent-deployments', () => ({ deployments: platform.deployments().map(({ definition: _, environment: __, ...d }) => d) })),
     r('GET', '/api/agent-deployments/:id', ({ params }) => platform.detail(params[0])),
     r('POST', '/api/agent-deployments/:id/status', ({ params, body }) => ({ deployment: platform.setStatus(params[0], bodyOf(body).status) })),
+    r('POST', '/api/agent-deployments/:id/remove', ({ params }) => platform.removeDeployment(params[0])),
     r('POST', '/api/agent-deployments/:id/runs', ({ params, body }) => ({ run: platform.run(params[0], bodyOf(body).text) })),
     r('POST', '/api/agent-deployments/:id/conversations', ({ params, body }) => ({ conversation: platform.createConversation(params[0], bodyOf(body)) })),
     r('GET', '/api/agent-conversations/:id', ({ params }) => ({ conversation: platform.conversation(params[0]) })),

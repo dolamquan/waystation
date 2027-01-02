@@ -16,7 +16,7 @@ export const NOTES_FOLDER = 'notes';
 export const VISUALS_FOLDER = 'visuals';
 export const IMAGES_FOLDER = 'images';
 
-const PATHLESS = /^(TodoWrite|ToolSearch|report_intent|update_todo|(mcp__library__)?library_(search|read))$/;
+const PATHLESS = /^(TodoWrite|ToolSearch|report_intent|update_todo|(mcp__library__)?(library_(search|read)|google_doc_(read|edit)))$/;
 const WEB = /^(WebSearch|web_search|(mcp__library__)?web_(read|image))$/;
 const OTHER_FETCH = /^(WebFetch|web_fetch)$/;
 const READS = /^(Read|Grep|Glob|view|read|grep|glob|rg)$/;

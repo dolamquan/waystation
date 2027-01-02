@@ -5,6 +5,7 @@ import { LibraryInputError } from '../library/types.ts';
 import { folderRoot } from '../files/folderFiles.ts';
 import { folder } from '../../web/src/stationOffices.ts';
 import { applyArchitectureOperations, starterWorkflow, validateArchitecture, type ArchitectureDocument, type ArchitectureGraph, type ArchitectureSnapshot } from '../../shared/architecture.ts';
+import { ARCHITECT_SCREEN_GUIDE } from './screenGuide.ts';
 
 interface RecordState { id: string; document: ArchitectureDocument; undo: ArchitectureGraph[]; redo: ArchitectureGraph[]; agentId?: string }
 export class ArchitectureStore {
@@ -95,5 +96,6 @@ export function architectureInstructions(id: string): string {
     'get_architecture also returns project-scoped connection metadata (id, label, provider, model), without secrets. Use those ids to configure requested API brains. If there is no suitable connection, ask the operator to add one through LLM connections.',
     'update_architecture accepts operations: {type:"put_node",node:{...}}, {type:"remove_node",id}, {type:"put_edge",edge:{...}}, {type:"remove_edge",id}, {type:"describe",title,description}. put_node/put_edge replace the entire object; preserve fields you are not changing. A batch is atomic. Removing a node also removes incident edges. Cycles between different nodes are allowed. Keep labels meaningful (success, retry, rejected, context).',
     'Do not run the workflow, launch agents, change project files or deploy infrastructure unless explicitly requested. A saved graph is a draft: explain remaining configuration and do not claim it has been deployed or tested. Only report edits as saved after the tool succeeds.',
+    ARCHITECT_SCREEN_GUIDE,
   ].join('\n');
 }

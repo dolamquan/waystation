@@ -1,3 +1,4 @@
+import type { DocEdit } from './googleDoc.ts';
 import { serializeInlineRuns } from './richText.ts';
 
 /** The Research workspace: projects of sources and notes that a coding agent reads, searches and writes. */
@@ -69,6 +70,9 @@ export interface ResearchProject {
   readonly nextWebPage?: number;
   readonly images?: readonly ResearchImage[];
   readonly nextImage?: number;
+  /** Changes the agent suggested to Google documents. */
+  readonly docEdits?: readonly DocEdit[];
+  readonly nextDocEdit?: number;
   /** The Obsidian vault that keeps the project's notes, and their folder in it. Its agent can search the whole vault. */
   readonly vaultId?: string;
   readonly vaultFolder?: string;
@@ -98,6 +102,8 @@ export interface ResearchMessage {
   readonly text: string;
   /** Ids of the pictures sent with it. */
   readonly images?: readonly string[];
+  /** The suggested change to a Google document that it shows. */
+  readonly docEdit?: string;
 }
 
 export interface ResearchAgentState {
@@ -131,6 +137,8 @@ export interface GoogleState {
   readonly account?: { readonly id: string; readonly label: string };
   /** Notes can be saved as Google Docs. */
   readonly canSave: boolean;
+  /** Documents can be changed from the chat. */
+  readonly canEdit: boolean;
   /** What to register at Google for the sign-in. */
   readonly redirectUri: string;
 }

@@ -111,6 +111,8 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
   const [toolNotice, setToolNotice] = useState<{ nodeId: string; text: string }>();
   /** Unsaved edits in the inspector's agent form; adding a tool saves the agent and would discard them. */
   const inspectorDirty = useRef(false);
+  /** Kept here because saving an agent remounts its inspector, which would collapse the section after every attach. */
+  const [isCapabilitiesOpen, setIsCapabilitiesOpen] = useState(false);
   const onInspectorDirty = useCallback((dirty: boolean) => { inspectorDirty.current = dirty; }, []);
   const [toolHint, setToolHint] = useState(false);
   const [newToolRequest, setNewToolRequest] = useState(0);
@@ -367,7 +369,7 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
     : surface === 'secrets' ? <AgentSecretsView project={scopedProject} />
     : surface === 'evaluation' ? <AgentEvaluationView project={scopedProject} onProject={setPlatformProject} onActivity={toActivity} />
     : surface === 'sandboxes' ? <AgentSandboxesView project={scopedProject} onProject={setPlatformProject} onActivity={toActivity} />
-    : surface !== 'design' ? <AgentPlatformView section={surface} project={scopedProject} documents={documents} onProject={setPlatformProject} initialDeploymentId={deploymentId} newToolRequest={surface === 'capabilities' ? newToolRequest : 0} onDesign={toDesign} onActivity={toActivity} onOpenAgent={onOpenAgent} />
+    : surface !== 'design' ? <AgentPlatformView section={surface} project={scopedProject} documents={documents} onProject={setPlatformProject} initialDeploymentId={deploymentId} onDeploymentRemoved={() => setDeploymentId(undefined)} newToolRequest={surface === 'capabilities' ? newToolRequest : 0} onDesign={toDesign} onActivity={toActivity} onOpenAgent={onOpenAgent} />
     : undefined;
 
   return <section className="architecture" aria-label="Architecture workspace">
@@ -375,7 +377,7 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
     <nav ref={sectionTabs} className="arch-surface-tabs" aria-label="Architecture sections" onKeyDown={moveTabFocus}>{groups.map(group => <div key={group.id} className="arch-surface-group" role="group" aria-labelledby={`arch-stage-${group.id}`}>
       <span className="arch-sr-only" id={`arch-stage-${group.id}`}>{group.label}</span>
       {group.surfaces.map(([value, label]) => <button key={value} className={surface === value ? 'selected' : ''} aria-current={surface === value ? 'page' : undefined} onClick={() => { if (value === 'activity') void loadList(); setNewToolRequest(0); setSurface(value); }}><Icon name={SECTION_ICONS[value]} size={16} />{label}</button>)}
-    </div>)}<button className="arch-advanced-toggle" aria-pressed={advanced} title="Evaluation, code execution, releases, environments and app access" onClick={toggleAdvanced}>{advanced ? 'Hide advanced' : 'Show advanced'}</button></nav>
+    </div>)}<button className="arch-advanced-toggle" aria-pressed={advanced} title="Evaluation, code execution, environments and app access" onClick={toggleAdvanced}>{advanced ? 'Hide advanced' : 'Show advanced'}</button></nav>
     {surfaceView ?? <>
     <div className="arch-toolbar">
       <label className="arch-document-picker">Workflow<select className="text-input" aria-label="Workflow" disabled={busy} value={id} onChange={e => setId(e.target.value)}>
@@ -461,7 +463,7 @@ export function ArchitectureView({ agents, onOpenAgent, pending, hosted = false 
           </div>
           <div className="arch-inspector" role="tabpanel" aria-label="Inspector" hidden={panel !== 'inspect'}>
             {(selectedNode || selectedEdge) && <InspectorHeader node={selectedNode} edge={selectedEdge} nodes={doc.nodes} onClear={() => setSelection(undefined)} onFocus={focusNode} />}
-            {selectedNode ? selectedNode.kind === 'agent' ? <AgentNodeFields key={JSON.stringify(selectedNode)} onDirtyChange={onInspectorDirty} node={selectedNode} busy={busy} documentId={doc.id} revision={doc.revision} project={doc.project} onDeployment={toDeployment} onLibrary={() => setSurface('capabilities')} connections={connections} onConnections={() => setShowConnections(true)} agents={agents} onOpenAgent={onOpenAgent} onActivity={toActivity} save={node => edit([{ type: 'put_node', node }])}
+            {selectedNode ? selectedNode.kind === 'agent' ? <AgentNodeFields key={JSON.stringify(selectedNode)} onDirtyChange={onInspectorDirty} isCapabilitiesOpen={isCapabilitiesOpen} onCapabilitiesToggle={setIsCapabilitiesOpen} node={selectedNode} busy={busy} documentId={doc.id} revision={doc.revision} project={doc.project} onDeployment={toDeployment} onLibrary={() => setSurface('capabilities')} connections={connections} onConnections={() => setShowConnections(true)} agents={agents} onOpenAgent={onOpenAgent} onActivity={toActivity} save={node => edit([{ type: 'put_node', node }])}
               tools={{ canvasTools: canvasToolsOf(selectedNode.id), notice: toolNotice?.nodeId === selectedNode.id ? toolNotice.text : undefined, onDismissNotice: () => setToolNotice(undefined), onAddTool: () => { setToolNotice(undefined); setAddToolFor(selectedNode.id); }, onSnapshot: next => { if (current.current?.document.id === next.document.id) accept(next); } }} /> : <ResourceFields key={JSON.stringify(selectedNode)} node={selectedNode} document={doc} busy={busy} save={(node, secrets) => mutate(`${graphUrl(doc.id)}/nodes/${encodeURIComponent(node.id)}/resource`, { node, secrets, expectedRevision: current.current?.document.revision })} />
               : selectedEdge ? <EdgeFields key={JSON.stringify(selectedEdge)} documentId={doc.id} sourceKind={doc.nodes.find(n => n.id === selectedEdge.source)?.kind} edge={selectedEdge} busy={busy} save={edge => edit([{ type: 'put_edge', edge }])} />
               : <GraphFields key={JSON.stringify([doc.id, doc.title, doc.description])} documentId={doc.id} graph={doc} busy={busy} issues={issues} onFocus={focusNode} save={(title, description) => edit([{ type: 'describe', title, description }])} />}

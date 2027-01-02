@@ -39,6 +39,11 @@ export function researchRoutes(tower: Tower): Route[] {
 
     r('POST', '/api/research/:id/sources/:source/refresh', async ({ params }) => ({ source: await research().refreshSource(params[0], params[1]) })),
 
+    r('GET', '/api/research/:id/sources/:source/google', ({ params }) => research().docs.view(params[0], params[1])),
+    r('GET', '/api/research/:id/sources/:source/google/:object', ({ params }) => research().docs.picture(params[0], params[1], params[2])),
+    r('POST', '/api/research/:id/sources/:source/google', async ({ params, body }) => { await research().docs.type(params[0], params[1], bodyOf(body)); return { ok: true }; }),
+    r('POST', '/api/research/:id/edits/:edit', async ({ params, body }) => ({ edit: await research().docs.decide(params[0], params[1], bodyOf(body).apply) })),
+
     r('GET', '/api/google-docs', ({ req }) => research().google.state(callback(req))),
     r('GET', '/api/google-docs/search', async ({ req }) => ({ docs: await research().google.search(queryOf(req)) })),
     r('POST', '/api/google-docs/connect', ({ req, body }) => research().google.connect(bodyOf(body).clientId, bodyOf(body).clientSecret, callback(req))),

@@ -7,7 +7,8 @@ import { ModelPicker } from '../ModelPicker.tsx';
 import { Icon } from '../Icon.tsx';
 import { ACTIVE_AGENT_RUNS, type AgentRun } from '../../../../shared/agentRuns.ts';
 import { SavedSecretPicker } from './AgentSecrets.tsx';
-import { AgentDeploymentControls, isChatOnlyRefusal } from './AgentDeploy.tsx';
+import { AgentCapabilityBindings, AgentDeployBar, useAgentDeployment } from './AgentDeploy.tsx';
+import { isChatOnlyRefusal } from './deployInsights.ts';
 import { AgentRunPanel } from './AgentActivity.tsx';
 import { AgentToolList } from './AgentToolList.tsx';
 import { DraftNotice, useInspectorDraft } from './InspectorDraft.tsx';
@@ -20,7 +21,8 @@ const url = (id: string) => `/api/architectures/${enc(id)}`;
 const HOSTED_RUNTIME = typeof location !== 'undefined' && location.pathname === '/hosted';
 const DEFAULT_RUNTIME: AgentRuntime = { kind: HOSTED_RUNTIME ? 'api' : 'managed', policy: 'chat-only', maxOutputTokens: 1024 };
 
-export function NodeFields({ node, busy, save, documentId, revision, connections, onConnections, agents, onOpenAgent, onActivity, project, onDeployment, onLibrary, tools, onDirtyChange }: {
+export function NodeFields({ node, busy, save, documentId, revision, connections, onConnections, agents, onOpenAgent, onActivity, project, onDeployment, onLibrary, tools, onDirtyChange, isCapabilitiesOpen, onCapabilitiesToggle }: {
+  isCapabilitiesOpen: boolean; onCapabilitiesToggle: (isOpen: boolean) => void;
   /** Reports unsaved edits so other entry points (the canvas palette) do not discard them. */
   onDirtyChange?: (dirty: boolean) => void;
   node: ArchitectureNode; busy: boolean; save: (node: ArchitectureNode) => Promise<boolean>; documentId: string; revision: number;
@@ -33,12 +35,12 @@ export function NodeFields({ node, busy, save, documentId, revision, connections
   const runtimeChange = (patch: Partial<AgentRuntime>) => setDraft(d => ({ ...d, runtime: { ...(d.runtime ?? DEFAULT_RUNTIME), ...patch } }));
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-  const [previewError, setPreviewError] = useState('');
+  const deployment = useAgentDeployment({ node, documentId, revision, project, dirty: dirty || busy }); const { previewError } = deployment;
   const refusal = isChatOnlyRefusal(previewError) && runtime.policy === 'chat-only'
     ? <ToolAccessRefusal message={previewError} fix={runtime.kind === 'api' ? ['configured-tools', 'Allow connected tools'] : ['review-tools', 'Review every tool call']} dirty={dirty} busy={busy}
       apply={policy => { if (dirty) runtimeChange({ policy }); else void save({ ...node, runtime: { ...(node.runtime ?? DEFAULT_RUNTIME), policy } }); }} />
     : undefined;
-  return <div className="arch-node-settings"><DraftNotice {...local} /><form className="arch-fields" onSubmit={e => { e.preventDefault(); if (!local.conflict) void save(node.kind === 'agent' ? { ...draft, x: node.x, y: node.y, runtime, ...(runtime.kind === 'managed' ? { provider: draft.provider || 'claude' } : {}) } : draft).then(ok => { if (ok) local.commit(); }); }}>
+  return <div className="arch-node-settings">{node.kind === 'agent' && <AgentDeployBar deployment={deployment} revision={revision} dirty={dirty || busy} onDeployment={onDeployment} />}<DraftNotice {...local} /><form className="arch-fields" onSubmit={e => { e.preventDefault(); if (!local.conflict) void save(node.kind === 'agent' ? { ...draft, x: node.x, y: node.y, runtime, ...(runtime.kind === 'managed' ? { provider: draft.provider || 'claude' } : {}) } : draft).then(ok => { if (ok) local.commit(); }); }}>
     <h3>{node.kind === 'agent' ? 'Agent configuration' : `${node.kind[0].toUpperCase()}${node.kind.slice(1)} settings`}</h3>
     <label>Name<input className="text-input" required maxLength={100} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></label>
     <label className="arch-instructions">{node.kind === 'agent' ? 'Role & instructions' : node.kind === 'router' ? 'Routing rules' : 'Description'}<textarea aria-label={node.kind === 'agent' ? 'Role & instructions' : node.kind === 'router' ? 'Routing rules' : 'Description'} className="text-input" maxLength={8000} rows={3} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} placeholder={node.kind === 'agent' ? 'Describe its purpose, boundaries, and expected response.' : ''} /></label>
@@ -73,7 +75,7 @@ export function NodeFields({ node, busy, save, documentId, revision, connections
   {node.kind === 'agent' && <AgentTester documentId={documentId} node={node} revision={revision} dirty={dirty} saving={busy} agents={agents} onOpenAgent={onOpenAgent} onActivity={onActivity} />}
   {node.kind === 'agent' && tools && <AgentToolList node={node} documentId={documentId} project={project} revision={revision} {...tools}
     blockedReason={!node.runtime ? 'Save the agent with a brain first, then add tools.' : dirty ? 'Save your changes first. Adding a tool saves the agent, so unsaved edits would be lost.' : busy ? 'Saving…' : undefined} />}
-  {node.kind === 'agent' && <details className="arch-deployment-details"><summary>Versioned capabilities & deployment</summary><AgentDeploymentControls node={node} documentId={documentId} revision={revision} project={project} dirty={dirty || busy} save={save} onDeployment={onDeployment} onLibrary={onLibrary} onPreviewError={setPreviewError} /></details>}
+  {node.kind === 'agent' && <details className="arch-deployment-details" open={isCapabilitiesOpen} onToggle={e => onCapabilitiesToggle(e.currentTarget.open)}><summary>Reusable capabilities</summary><AgentCapabilityBindings node={node} deployment={deployment} dirty={dirty || busy} save={save} onLibrary={onLibrary} /></details>}
   </div>;
 }
 
@@ -81,7 +83,7 @@ export function NodeFields({ node, busy, save, documentId, revision, connections
 function ToolAccessRefusal({ message, fix: [policy, label], dirty, busy, apply }: { message: string; fix: [AgentRuntime['policy'], string]; dirty: boolean; busy: boolean; apply: (policy: AgentRuntime['policy']) => void }) {
   return <div className="arch-tool-refusal" role="alert">
     <p><Icon name="alert" size={14} />{message}</p>
-    <div className="arch-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={() => apply(policy)}>{dirty ? `Switch to “${label}”` : `${label} and save`}</button><small>{dirty ? 'Then save the agent.' : 'Or detach the tools under Capabilities & deployment.'}</small></div>
+    <div className="arch-actions"><button type="button" className="btn btn-small" disabled={busy} onClick={() => apply(policy)}>{dirty ? `Switch to “${label}”` : `${label} and save`}</button><small>{dirty ? 'Then save the agent.' : 'Or detach the tools under Reusable capabilities.'}</small></div>
   </div>;
 }
 

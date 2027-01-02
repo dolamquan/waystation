@@ -1,3 +1,4 @@
+import type { DocEdit, GoogleDocView } from '../../../../shared/googleDoc.ts';
 import type { GoogleDocResult, GoogleState, PaperResult, ResearchScope, ResearchNote, ResearchProject, ResearchSnapshot, ResearchSource } from '../../../../shared/research.ts';
 import type { LibraryHit } from '../../../../shared/vaults.ts';
 import { request } from '../../api.ts';
@@ -51,6 +52,10 @@ export const researchApi = {
   googleSearch: async (query: string) => (await request<{ docs: GoogleDocResult[] }>('GET', `/api/google-docs/search?q=${encodeURIComponent(query)}`)).docs,
   googleConnect: (clientId: string, clientSecret: string) => request<{ authorizationUrl: string }>('POST', '/api/google-docs/connect', { clientId, clientSecret }),
   googleDisconnect: () => request('POST', '/api/google-docs/disconnect', {}),
+  googleDoc: (id: string, source: string) => request<GoogleDocView>('GET', at(id, 'sources', source, 'google')),
+  docPicture: (id: string, source: string, picture: string) => request<StoredPicture>('GET', at(id, 'sources', source, 'google', picture)),
+  typeInDoc: (id: string, source: string, change: { start: number; before: string; after: string }) => request('POST', at(id, 'sources', source, 'google'), change),
+  decideDocEdit: async (id: string, edit: string, apply: boolean) => (await request<{ edit: DocEdit }>('POST', at(id, 'edits', edit), { apply })).edit,
   noteToGoogle: (id: string, note: string) => request<{ url: string }>('POST', at(id, 'notes', note, 'google'), {}),
   image: (id: string, image: string) => request<StoredPicture>('GET', at(id, 'images', image)),
   visual: async (id: string, visual: string) => (await request<{ html: string }>('GET', at(id, 'visuals', visual))).html,

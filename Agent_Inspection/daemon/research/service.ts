@@ -17,6 +17,7 @@ import type { TowerStore } from '../store/db.ts';
 import { AttachmentError, readImageBase64, saveImages, sniffImage, withImageRefs } from '../managed/attachments.ts';
 import { paths } from '../config.ts';
 import type { ConnectorBroker } from '../connectors/broker.ts';
+import { DocEdits } from './docEdits.ts';
 import { plainText } from './extract.ts';
 import { searchPapers, type Fetcher } from './fetchSource.ts';
 import { GoogleDocs, googleLink } from './googleDocs.ts';
@@ -54,6 +55,7 @@ const MAX_SOURCES = 100;
 const MAX_ASK_CHARS = 6000;
 /** Passages found for a question and sent along with it, so that many answers need no searching. */
 const PASSAGES_WITH_QUESTION = 6;
+const MAX_LINKED_DOCS = 3;
 const TABLE = 'research_projects';
 
 const line = (raw: unknown, max: number): string => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -63,7 +65,7 @@ const fail = (message: string): never => { throw new LibraryInputError(message);
 function withoutPictures(content: string): string {
   let text = content;
   for (const { kind, source } of researchSegments(content)) {
-    if (kind === 'visual' || kind === 'image') text = text.replace(source, () => `*${/^\s*!\[(.*)\]\([^()]*\)\s*$/.exec(source)?.[1] || 'Picture'} (picture, in Waystation)*`);
+    if (kind === 'visual' || kind === 'image' || kind === 'document') text = text.replace(source, () => `*${/^\s*!\[(.*)\]\([^()]*\)\s*$/.exec(source)?.[1] || 'Picture'} (picture, in Waystation)*`);
   }
   // A picture straight from the web would be asked for by whatever opens the copy, and its address can carry text.
   return text.replace(/!\[([^\]\n]*)\]\((https?:[^)\s]*)\)/gi, '[$1]($2)');
@@ -80,11 +82,18 @@ export class ResearchService {
   private readonly webTurns = new Set<string>();
   private readonly asking = new Set<string>();
   readonly google: GoogleDocs;
+  /** Google documents in the chat. */
+  readonly docs: DocEdits;
 
   constructor(private readonly host: ResearchHost) {
     this.owners = new Map(this.list().flatMap((project) => (project.agentId ? [[project.agentId, project.id] as const] : [])));
     this.library = new ProjectLibrary(host.root, host.vaults);
     this.google = new GoogleDocs(host.connectors, host.root, host.send);
+    this.docs = new DocEdits({
+      project: (id) => this.project(id), update: (id, change) => this.update(id, change), google: this.google, audit: host.audit, send: host.send,
+      refresh: (id, sourceId) => this.refreshSource(id, sourceId),
+      show: (id, edit) => this.own(this.project(id)).appendMessage({ ts: Date.now(), role: 'agent', text: edit.summary, docEdit: edit.id }),
+    });
     if (host.vaults) host.vaults.linkedProjects = (vaultId) => this.list().filter((project) => project.vaultId === vaultId)
       .map((project) => ({ id: project.id, title: project.title, isBusy: this.isBusy(project) || this.relinking.has(project.id) }));
   }
@@ -177,7 +186,8 @@ export class ResearchService {
   async addSource(id: string, body: Body): Promise<ResearchSource> {
     if (this.project(id).sources.length >= MAX_SOURCES) fail(`A project holds up to ${MAX_SOURCES} sources.`);
     const found = body.vaultFile ? await this.fromVault(id, body.vaultFile) : body.file ? await this.fromFile(body.file as Body) : body.webPage ? this.fromWebPage(id, body.webPage) : body.url ? await this.fromUrl(id, body.url) : this.fromText(body);
-    if (!found.extracted.chars && !found.pdf) fail('No readable text was found there. Save it as a PDF, or paste the text.');
+    // A new, empty Google document is somewhere to write.
+    if (!found.extracted.chars && !found.pdf && !found.googleDoc) fail('No readable text was found there. Save it as a PDF, or paste the text.');
     // The id is taken only now, in one step with saving, so sources added at the same time never share one.
     const current = this.project(id);
     if (current.sources.length >= MAX_SOURCES) fail(`A project holds up to ${MAX_SOURCES} sources.`);
@@ -360,10 +370,28 @@ export class ResearchService {
   async ask(id: string, body: Body): Promise<void> {
     if (this.asking.has(id)) fail('Another question is being sent. Wait for it.');
     this.asking.add(id);
-    try { await this.send(id, body); } finally { this.asking.delete(id); }
+    try {
+      const linked = await this.addLinkedDocs(id, body.text);
+      await this.send(id, { ...body, sourceIds: [...Array.isArray(body.sourceIds) ? body.sourceIds : [], ...linked.ids] }, linked.problems);
+    } finally { this.asking.delete(id); }
   }
 
-  private async send(id: string, body: Body): Promise<void> {
+  /** A Google Doc whose link the operator writes in a question is what the question is about, so it becomes a source. Links in quoted text do not count. */
+  private async addLinkedDocs(id: string, text: unknown): Promise<{ readonly ids: readonly string[]; readonly problems: readonly string[] }> {
+    if (typeof text !== 'string' || text.length > MAX_ASK_CHARS || this.isBusy(this.project(id))) return { ids: [], problems: [] };
+    const own = text.split('\n').filter((part) => !part.trimStart().startsWith('>')).join('\n');
+    const urls = new Set([...own.matchAll(/https:\/\/docs\.google\.com\/[^\s<>()"'\]]+/gi)].flatMap(([raw]) => googleLink(raw)?.url ?? []));
+    const ids: string[] = [];
+    const problems: string[] = [];
+    for (const url of [...urls].slice(0, MAX_LINKED_DOCS)) {
+      // The question is still worth sending: the agent passes the reason on.
+      try { ids.push((this.project(id).sources.find((source) => source.url === url) ?? await this.addSource(id, { url })).id); }
+      catch (error) { problems.push(`${url}: ${(error as Error).message}`); }
+    }
+    return { ids, problems };
+  }
+
+  private async send(id: string, body: Body, linkProblems: readonly string[]): Promise<void> {
     const project = this.project(id);
     const files = this.files(project);
     const task = body.task === undefined ? undefined : RESEARCH_TASKS.find((item) => item.id === body.task) ?? fail('Unknown research task.');
@@ -381,7 +409,7 @@ export class ResearchService {
     if (task?.id === 'review' && !project.sources.length) fail('Add sources before asking for a review.');
     const noteId = typeof body.noteId === 'string' && files.notes().some((note) => note.id === body.noteId) ? body.noteId : undefined;
     const passages = task ? [] : await this.library.search(project, text, { limit: PASSAGES_WITH_QUESTION, isForAgent: true, scope });
-    const request = researchPrompt({ text, usesWeb, task: task?.id as ResearchTaskId | undefined, question: project.question, sourceIds, noteId, passages: passagesText(passages) });
+    const request = researchPrompt({ text, usesWeb, task: task?.id as ResearchTaskId | undefined, question: project.question, sourceIds, noteId, passages: passagesText(passages), docEdits: project.docEdits, linkProblems });
 
     const live = project.agentId ? this.host.liveAgent(project.agentId) : undefined;
     if (this.isBusy(project)) fail('The research agent is still working. Wait for it, or stop it first.');
@@ -437,7 +465,7 @@ export class ResearchService {
         tools: [...this.library.agentTools(() => this.project(project.id), () => this.webTurns.has(project.id)), ...webTools({
           ...this.projectAccess(project.id), mayUseWeb: () => this.webTurns.has(project.id), touch: () => this.library.touch(project.id), send: this.host.send,
           read: (sourceId, page) => this.library.readSource(this.project(project.id), sourceId, page),
-        })],
+        }), ...this.docs.tools(project.id)],
         mayUseWeb: () => this.webTurns.has(project.id),
         notesRoot: () => this.library.notesFolder(this.project(project.id)),
       });
@@ -460,6 +488,7 @@ export class ResearchService {
     const project = this.project(id);
     await this.endAgent(project);
     this.own(project).clearMessages();
+    this.docs.discardPending(id);
     this.update(id, () => ({ agentId: undefined, vendor: undefined, model: undefined }));
   }
 

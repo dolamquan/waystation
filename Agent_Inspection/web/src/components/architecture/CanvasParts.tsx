@@ -13,6 +13,7 @@ export const KINDS: Record<ArchitectureKind, { name: string; icon: Parameters<ty
 const LABEL_SUGGESTIONS = ['Approved', 'Needs revision', 'Context', 'Escalate'];
 const LABEL_MAX = 28;
 const CHAR_WIDTH = 6.2;
+const MAX_OVERVIEW_AGENTS = 8;
 
 export const nodeSubtitle = (node: ArchitectureNode): string => node.kind !== 'agent'
   ? node.config ? resourceSummary(node.config) : 'Needs configuration'
@@ -91,11 +92,13 @@ export function GraphFields({ graph, documentId, busy, issues, onFocus, save }: 
   const ready = graph.nodes.filter(nodeReady).length;
   const progress = graph.nodes.length ? Math.round(ready / graph.nodes.length * 100) : 0;
   const nodeIssues = issues.filter(i => i.nodeId).slice(0, 4);
+  const deployable = graph.nodes.filter(n => n.kind === 'agent').slice(0, MAX_OVERVIEW_AGENTS);
   return <>
     <div className="arch-overview">
       <div className="arch-overview-progress"><div><small>Configured steps</small><strong>{ready} of {graph.nodes.length}</strong></div><span className="arch-meter" role="meter" aria-label="Configured steps" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></span></div>
       <ul className="arch-overview-kinds">{ARCHITECTURE_KINDS.map(kind => { const count = graph.nodes.filter(n => n.kind === kind).length; return count ? <li key={kind} className={`arch-kind-${kind}`}><span className="arch-kind-tile"><Icon name={KINDS[kind].icon} size={13} /></span>{KINDS[kind].name}<b>{count}</b></li> : null; })}</ul>
       {!!nodeIssues.length && <ul className="arch-overview-issues">{nodeIssues.map(i => <li key={i.id} className={`severity-${i.severity}`}><button type="button" onClick={() => onFocus(i.nodeId!)}><Icon name={i.severity === 'info' ? 'info' : 'alert'} size={13} />{i.message}</button></li>)}</ul>}
+      {!!deployable.length && <div className="arch-overview-deploy"><p>Select an agent to set it up or deploy it.</p>{deployable.map(n => <button key={n.id} type="button" className="btn btn-small" onClick={() => onFocus(n.id)}><Icon name="agent" size={13} />{n.name}</button>)}</div>}
     </div>
     <form className="arch-fields" onSubmit={e => { e.preventDefault(); if (!local.conflict) void save(title, description).then(ok => { if (ok) local.commit(); }); }}>
       <h3>Workflow details</h3>

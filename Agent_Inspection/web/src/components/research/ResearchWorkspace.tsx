@@ -56,7 +56,7 @@ function mergeSnapshot(current: ResearchSnapshot | undefined, next: ResearchSnap
   if (!current) return next;
   if (same(current, next)) return current;
   const keep = <T,>(before: T, after: T): T => (same(before, after) ? before : after);
-  return { ...next, project: { ...next.project, sources: keep(current.project.sources, next.project.sources), webPages: keep(current.project.webPages, next.project.webPages) } };
+  return { ...next, project: { ...next.project, sources: keep(current.project.sources, next.project.sources), webPages: keep(current.project.webPages, next.project.webPages), docEdits: keep(current.project.docEdits, next.project.docEdits) } };
 }
 
 /** One project: the library, then a note, a source and the agent side by side. Narrow windows show one at a time. */

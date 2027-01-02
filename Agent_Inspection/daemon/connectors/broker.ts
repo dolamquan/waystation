@@ -31,7 +31,7 @@ export class ConnectorBroker {
   private view(a: AccountRecord): ConnectorAccount { const { clientId: _c, redirectUri: _r, generation: _g, ...view } = a; return view; }
   state(project: unknown): ConnectorState {
     const p = root(project);
-    return { providers: CONNECTOR_PROVIDERS, accounts: this.records().filter(a => same(a.project, p)).map(a => this.view(a)), grants: this.deps.store.loadRecords<ConnectorGrant>(GRANTS).filter(g => same(g.project, p)), approvals: this.deps.store.loadRecords<ConnectorApproval>(APPROVALS).filter(a => same(a.project, p)).slice(-100).reverse() };
+    return { providers: CONNECTOR_PROVIDERS.map(d => ({ ...d, tools: d.tools.filter(t => !t.operatorOnly) })), accounts: this.records().filter(a => same(a.project, p)).map(a => this.view(a)), grants: this.deps.store.loadRecords<ConnectorGrant>(GRANTS).filter(g => same(g.project, p)), approvals: this.deps.store.loadRecords<ConnectorApproval>(APPROVALS).filter(a => same(a.project, p)).slice(-100).reverse() };
   }
   private selected(provider: string, raw: unknown): ConnectorTool[] {
     const d = CONNECTOR_PROVIDERS.find(p => p.id === provider) ?? fail('Choose a supported service.');
@@ -122,6 +122,7 @@ export class ConnectorBroker {
     const a = this.account(text(raw.accountId, 'an account ID')); const node = doc.nodes.find(n => n.id === raw.nodeId && n.kind === 'agent') ?? fail('Select an agent in the workflow.');
     if (!same(doc.project, a.project) || a.status !== 'connected') fail('Connect an account in this project first.');
     const tools = this.selected(a.provider, raw.tools);
+    if (tools.some(t => t.operatorOnly)) fail('That tool is only for what you do in Waystation yourself. It cannot be given to an agent.');
     if (tools.some(t => !a.tools.includes(t.name))) fail('Connect again to authorize the additional tools.');
     const hours = raw.hours ?? 24;
     if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 1 || hours > 720) return fail('Grant duration must be between 1 and 720 hours.');

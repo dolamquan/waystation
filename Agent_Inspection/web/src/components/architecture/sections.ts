@@ -1,8 +1,8 @@
 /**
  * Section visibility for the Architecture workspace. The default view keeps the
- * design → run → activity path; release, evaluation and access tooling is "advanced".
+ * design → run → deploy path; evaluation, environment and access tooling is "advanced".
  */
-export const ADVANCED_SECTIONS: ReadonlySet<string> = new Set(['evaluation', 'sandboxes', 'agents', 'environments', 'app-access']);
+export const ADVANCED_SECTIONS: ReadonlySet<string> = new Set(['evaluation', 'sandboxes', 'environments', 'app-access']);
 export const ADVANCED_PREFERENCE_KEY = 'waystation-architecture-advanced';
 
 export interface SectionGroup<S extends string> {

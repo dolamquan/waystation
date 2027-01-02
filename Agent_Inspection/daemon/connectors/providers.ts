@@ -62,6 +62,8 @@ export function providerRequest(provider: ConnectorProvider, tool: string, a: Re
     case 'drive:drive_metadata': return get(`https://www.googleapis.com/drive/v3/files/${enc(a.fileId)}`, { fields: 'id,name,mimeType,modifiedTime,webViewLink,description' });
     case 'drive:drive_export': return { ...get(`https://www.googleapis.com/drive/v3/files/${enc(a.fileId)}/export`, { mimeType: 'text/plain' }), text: true };
     case 'drive:drive_save_doc': return { ...post('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', undefined), raw: googleDocUpload(String(a.title), String(a.text)) };
+    case 'drive:drive_doc_read': return get(`https://docs.googleapis.com/v1/documents/${enc(a.documentId)}`);
+    case 'drive:drive_doc_edit': return post(`https://docs.googleapis.com/v1/documents/${enc(a.documentId)}:batchUpdate`, { requests: a.requests, writeControl: { requiredRevisionId: a.revisionId } });
     case 'slack:slack_channels': return get('https://slack.com/api/conversations.list', { types: 'public_channel', exclude_archived: true, limit: n });
     case 'slack:slack_history': return get('https://slack.com/api/conversations.history', { channel: a.channel, limit: n });
     case 'slack:slack_send': return post('https://slack.com/api/chat.postMessage', { channel: a.channel, text: a.text, unfurl_links: false, unfurl_media: false });

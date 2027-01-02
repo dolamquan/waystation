@@ -10,6 +10,8 @@ export type ResearchBlock =
   | { readonly kind: 'image'; readonly id: string; readonly caption: string }
   /** A page of a PDF source, drawn as it looks. */
   | { readonly kind: 'figure'; readonly source: string; readonly page: number; readonly caption: string }
+  /** A Google document among the sources, as it is now. */
+  | { readonly kind: 'document'; readonly source: string }
   | { readonly kind: 'table'; readonly head: readonly Cell[]; readonly rows: readonly (readonly Cell[])[] };
 export interface MathPart { readonly tex: string; readonly display: boolean }
 /** Text whose equations are replaced by `MATH_MARK` markers, so their backslashes and stars are not read as formatting. */
@@ -18,6 +20,7 @@ export interface Cell { readonly text: string; readonly math: readonly MathPart[
 const VISUAL = /^\s*!\[((?:[^[\]]|\[[^[\]]*\])*)\]\(visuals\/([a-z0-9][\w-]{0,80})\.html\)\s*$/i;
 const IMAGE = /^\s*!\[((?:[^[\]]|\[[^[\]]*\])*)\]\(images\/(I\d{1,5})\.(?:png|jpe?g|gif|webp)\)\s*$/i;
 const FIGURE = /^\s*!\[((?:[^[\]]|\[[^[\]]*\])*)\]\(sources\/([SW]\d{1,4})\.pdf#page=(\d{1,4})\)\s*$/i;
+const DOCUMENT = /^\s*!\[((?:[^[\]]|\[[^[\]]*\])*)\]\(google\/(S\d{1,4})\)\s*$/i;
 const DIVIDER = /^\s*\|?(?:\s*:?-+:?\s*\|)+(?:\s*:?-+:?\s*)?$/;
 /** Larger tables stay as text: every row is filled to the header's width, so a small reply could ask for a million cells. */
 const MAX_COLUMNS = 24;
@@ -96,7 +99,7 @@ const cellsOf = (line: string): Cell[] => rawCells(line).map(takeMath);
 const texOf = (source: string): string => source.trim().slice(2, -2).trim();
 
 /** A stretch of a document as it was written. Everything but `text` is drawn in its own way and is never rewritten. */
-export interface ResearchSegment { readonly kind: 'text' | 'code' | 'visual' | 'image' | 'math' | 'table'; readonly source: string }
+export interface ResearchSegment { readonly kind: 'text' | 'code' | 'visual' | 'image' | 'document' | 'math' | 'table'; readonly source: string }
 
 /** Splits a document into formatted text and the parts drawn in their own way. Code blocks are left whole. */
 export function researchSegments(source: string): ResearchSegment[] {
@@ -115,6 +118,7 @@ export function researchSegments(source: string): ResearchSegment[] {
     if (code) { add('code', code.end); continue; }
     if (VISUAL.test(line)) { add('visual', i + 1); continue; }
     if (IMAGE.test(line) || FIGURE.test(line)) { add('image', i + 1); continue; }
+    if (DOCUMENT.test(line)) { add('document', i + 1); continue; }
     const opener = /^\s*(\$\$|\\\[)/.exec(line)?.[1];
     if (opener) {
       const closer = opener === '$$' ? '$$' : '\\]';
@@ -152,6 +156,7 @@ export const researchBlocks = (source: string): ResearchBlock[] => researchSegme
     const [, caption, source, page] = FIGURE.exec(raw)!;
     return { kind: 'figure', caption: caption!.trim(), source: source!.toUpperCase(), page: Number(page) };
   }
+  if (kind === 'document') return { kind, source: DOCUMENT.exec(raw)![2]!.toUpperCase() };
   if (kind === 'math') return { kind, tex: texOf(raw) };
   if (kind === 'table') {
     const [head, , ...rows] = raw.split('\n').map(cellsOf);

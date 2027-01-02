@@ -39,7 +39,7 @@ tower.launch = raw => {
 };
 /** Simulated architects have no process to stop; record the state a real stop leaves behind. */
 tower.stopAgent = async id => { const agent = tower.registry.get(id); if (agent) tower.registry.upsert('architecture-fixture', { ...agent, status: 'stopped' }); };
-const server = await startServer({ tower, host: '127.0.0.1', port, token, webDist: resolve('web/dist') });
+const server = await startServer({ tower, host: '127.0.0.1', port, token, webDist: resolve(process.env.ARCHITECTURE_VERIFY_DIST ?? 'web/dist') });
 const modelServer = createServer(async (req, res) => {
   let body = ''; for await (const chunk of req) body += chunk;
   const input = JSON.parse(body || '{}');

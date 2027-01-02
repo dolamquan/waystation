@@ -25,10 +25,12 @@ The library, a note, a source and the chat sit side by side. The buttons at the 
 
 - **Shared documents.** Paste the link of a Google Doc, Sheet or Slides file that "Anyone with the link" can open. No sign-in is needed.
 - **Private documents.** **Add a source → Google Docs** connects your account, then lists and searches your documents. Waystation has no Google app of its own, so you make an OAuth client once; the steps are shown there. While Google lists that app as "Testing", the sign-in ends after 7 days and you connect again. Private Sheets are not supported: download them as CSV.
+- **In the chat.** Paste a document's link in a question, or ask to see one that is already a source. It is drawn in the chat as it is now, with its headings, lists, tables and pictures. Click a paragraph to edit it; **Save to Google Docs** writes it to the real document. This needs a connected account with the Google Docs API turned on. Without one, a shared document is shown but cannot be edited. Only the first tab of a document is shown; comments, suggested edits, headers and footnotes are not, and a paragraph with suggested edits can only be changed in Google Docs.
+- **Changes by the agent.** Ask for a change, such as "shorten the introduction". The agent shows the words before and after, and nothing is written until you click **Apply to Google Doc**. If the document changed in the meantime, Google refuses the change and nothing is overwritten. Changes are to words, headings and bullets; other formatting is done in Google Docs. To undo a change, use the version history there.
 - **Updates.** The text is copied when you add it. **⋯ → Update from Google** reads it again.
 - **Notes.** **⋯ → Save as Google Doc** under a note makes a new document with its sources listed. Visuals and pictures are left out and named. Later changes to the note do not reach that document.
 
-The agent never uses this sign-in. It sees a document once you add it as a source. The sign-in can read your Drive and create files; it cannot change files made elsewhere. A Drive account connected under Architecture → App access is used too, when it has the permissions.
+The agent never holds this sign-in. Through Waystation it reads only the documents you added as sources, and it can only suggest changes. The sign-in itself can read your Drive, create files and edit your Google Docs. In a **Sources + web** question, as with every source, text the agent read could end up in a web address it opens; choose **My sources** for confidential documents. An account connected before editing existed has to be disconnected and connected again. A Drive account connected under Architecture → App access is used too, when it has the permissions.
 
 ## Obsidian vaults
 

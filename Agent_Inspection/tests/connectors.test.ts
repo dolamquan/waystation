@@ -27,6 +27,14 @@ function setup(send = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok
 function redirect(auth: string, code = 'private-code') { const state = new URL(auth).searchParams.get('state')!; return new URL(`${callback}?state=${state}&code=${code}`); }
 
 describe('connector authorization and grants', () => {
+  it('never grants an agent the tools that are only for the operator', async () => {
+    const { broker, doc } = setup(vi.fn<typeof fetch>().mockResolvedValue(Response.json({ access_token: 'google-token' })));
+    const { account, authorizationUrl } = broker.connect({ project: PROJECT, provider: 'drive', label: 'Docs', clientId: 'c', clientSecret: 's', tools: ['drive_export', 'drive_doc_edit'] }, callback);
+    await broker.complete(new URL(`${callback}?state=${new URL(authorizationUrl!).searchParams.get('state')}&code=x`));
+    expect(() => broker.createGrant({ accountId: account.id, nodeId: 'builder', tools: ['drive_doc_edit'] }, doc)).toThrow('cannot be given to an agent');
+    expect(JSON.stringify(broker.state(PROJECT).providers)).not.toContain('drive_doc_edit');
+  });
+
   it('registers only the daemon broker without allowing arbitrary private MCP destinations or forged markers', () => {
     const { deps } = setup(); const catalog = new McpCatalog(deps); const id = '11223344-5566-7788-9900-aabbccddeeff';
     const original = process.env.WAYSTATION_ALLOW_PRIVATE_FETCH; delete process.env.WAYSTATION_ALLOW_PRIVATE_FETCH;

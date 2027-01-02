@@ -15,7 +15,7 @@ import { TableGrid } from './TableGrid.tsx';
 /** What a note in the Research tab can hold beyond ordinary formatted text (see shared/researchNote.ts). */
 
 type Kind = Exclude<ResearchSegment['kind'], 'text' | 'code'>;
-const NAMES: Readonly<Record<Kind, string>> = { table: 'Table', math: 'Equation', visual: 'Visual', image: 'Picture' };
+const NAMES: Readonly<Record<Kind, string>> = { table: 'Table', math: 'Equation', visual: 'Visual', image: 'Picture', document: 'Google Doc' };
 const texIn = (source: string): string => source.trim().replace(/^(\$\$|\\\[|\\\(|\$)/, '').replace(/(\$\$|\\\]|\\\)|\$)$/, '').trim();
 
 function EmbedView({ node, updateAttributes, deleteNode, selected }: NodeViewProps) {
