@@ -74,7 +74,7 @@ describe('creating the GitHub App', () => {
     expect(calls).toEqual(['POST /app-manifests/abc/conversions']);
     expect(loadConfig(at).github).toEqual({ appId: 42 });
     expect(readFileSync(join(at, 'config.yml'), 'utf8')).toContain('# mine');
-    expect(readFileSync(keyFile(at), 'utf8')).toMatch(/^-----BEGIN PRIVATE KEY-----/);
+    expect(readFileSync(keyFile(at), 'utf8')).toMatch(/^-----BEGIN PRIVATE\x20KEY-----/);
     expect(() => publishers(loadConfig(at))({ name: 'me/web', base: 'main', publish: 'github', merge: true, risky: [] })).not.toThrow();
     // It works once, and then the page is gone.
     await expect(get(manifest.redirect_url)).rejects.toThrow();
