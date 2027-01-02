@@ -135,6 +135,8 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 button, input, select, textarea { font-family: var(--font); }
+/* The native popup paints over light grey, so options need an opaque surface; a translucent glass tint is unreadable. */
+option, optgroup { background-color: var(--panel-solid); color: var(--text); }
 /* Tint only: the selected text keeps its own color, so selected text on a light button or a dark panel stays readable. */
 ::selection { background: rgb(116 220 240 / 0.32); }
 :root { scrollbar-color: var(--line-strong) transparent; }

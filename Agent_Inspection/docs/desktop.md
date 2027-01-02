@@ -41,7 +41,7 @@ Run `claude` or `codex` in your terminal and follow your provider's sign-in inst
 - **Needs attention** opens waiting agents, held tool decisions, and guard reviews. Toggle notifications in the tray or Desktop setup. Windows notification settings still apply.
 - Native folder pickers are available in new-agent, new-team, and schedule forms.
 - Window size, position, maximized state, setup completion, and preferences survive restarts.
-- **Quit Waystation** stops its desktop-owned daemon, releases held approvals to the normal permission prompt, and stops managed agents. It asks before ending active managed work. Reopen Waystation for schedules; use the usual resume actions for agents and teams.
+- **Quit Waystation** stops its desktop-owned daemon, releases held approvals to the normal permission prompt, and stops managed agents. It asks before ending active managed work, then the window closes straight away while the daemon finishes cleaning up. Reopen Waystation for schedules; use the usual resume actions for agents and teams.
 - A daemon started separately with `npm start` or `npm run daemon` remains under that terminal's control. The desktop authenticates and reuses it; quitting the desktop leaves it running. Stop it in its original terminal.
 - Keep the launcher terminal open while using this source release. Closing it ends the desktop; no Windows service or login startup is installed.
 

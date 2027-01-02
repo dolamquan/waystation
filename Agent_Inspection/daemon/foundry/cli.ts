@@ -8,6 +8,8 @@ import { parseArgs } from 'node:util';
 import { BACKGROUND_ENV, actOnTicket, clearControlFiles, outputPath, paused, setPaused } from './control.ts';
 import { ConfigError, VENDOR_NAMES, foundryHome, loadConfig, repoConfig, secretsDir, type VendorName } from './config.ts';
 import { Dispatcher, UNTIL_ENABLED, type Log } from './dispatcher.ts';
+import { HelperHub } from './helpers/hub.ts';
+import { PooledSandbox } from './helpers/pool.ts';
 import { PhoneBot } from './phone/bot.ts';
 import { InvalidTransition, approvalHash, type Ticket } from './pipeline.ts';
 import { liveConfig, livePublishers } from './live.ts';
@@ -219,7 +221,10 @@ async function runDispatcher(): Promise<void> {
   clearControlFiles(home);
   const store = openStore();
   const vendors = new Map<VendorName, Vendor>([['codex', new CodexVendor(home)], ['claude', new ClaudeVendor(home)]]);
-  const sandbox = new DockerSandbox({ home, memory: config.limits.memory, cpus: config.limits.cpus });
+  const hub = new HelperHub({ home, log, now: Date.now });
+  // Foundry works alone just as well.
+  await hub.start().catch((error: unknown) => log('other computers cannot help now', { error: error instanceof Error ? error.message : String(error) }));
+  const sandbox = new PooledSandbox(new DockerSandbox({ home, memory: config.limits.memory, cpus: config.limits.cpus }), hub, log);
   const dispatcher = new Dispatcher({ store, vendors, log, paused: () => paused(home), stages: { get config() { return live(); }, sandbox, publisherFor: livePublishers(live), now: Date.now } });
 
   const signedIn = config.builders.filter(name => vendors.get(name)?.configured());
@@ -230,6 +235,7 @@ async function runDispatcher(): Promise<void> {
   upkeep.start();
   const finished = await supervise(dispatcher, stopAsked(home), state => log(state, { home, builders: signedIn }));
   upkeep.stop();
+  await hub.stop();
   await phone?.stop();
   // Recovery may still be waiting for Docker, and nothing else would end it.
   if (!finished) process.exit(0);

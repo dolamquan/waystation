@@ -4,7 +4,7 @@ import { requiredRole, roleAllows, socketRole } from '../daemon/remote/access.ts
 describe('requiredRole', () => {
   it('lets View read the live fleet, usage and history', () => {
     for (const path of ['/api/state', '/api/health', '/api/agents/a1/events', '/api/agents/a1/outputs', '/api/teams', '/api/teams/t1/log',
-      '/api/factory', '/api/usage', '/api/usage/windows', '/api/spend-cap', '/api/schedules', '/api/sessions', '/api/notifications', '/api/providers']) {
+      '/api/usage', '/api/usage/windows', '/api/spend-cap', '/api/schedules', '/api/sessions', '/api/notifications', '/api/providers']) {
       expect(requiredRole('GET', path), path).toBe('view');
     }
   });
@@ -18,7 +18,7 @@ describe('requiredRole', () => {
   });
 
   it('needs Triage for file contents (diffs)', () => {
-    for (const path of ['/api/agents/a1/outputs/diff', '/api/teams/t1/members/m1/diff', '/api/factory/items/f1/diff']) {
+    for (const path of ['/api/agents/a1/outputs/diff', '/api/teams/t1/members/m1/diff']) {
       expect(requiredRole('GET', path), path).toBe('triage');
     }
   });

@@ -11,7 +11,7 @@ export interface SpendCapConfig {
   readonly dailyUsd?: number;
   /** Project folder name → daily cap in USD. */
   readonly projects: Readonly<Record<string, number>>;
-  /** Defer schedules and factory stages while a vendor plan window is at or above this percentage. */
+  /** Defer schedules while a vendor plan window is at or above this percentage. */
   readonly quotaPausePercent?: number;
   /** When a cap is exceeded, turn on approvals for running agents launched here (via the runaway guard). */
   readonly constrainRunning: boolean;
@@ -157,7 +157,7 @@ export function exceededFor(status: SpendStatus, project: string): SpendScope | 
 }
 
 /**
- * Why a schedule run or factory stage should wait instead of launching now, or undefined when it may go.
+ * Why a schedule run should wait instead of launching now, or undefined when it may go.
  * Manual launches by the operator are never blocked; they only see the warning.
  */
 export function automatedLaunchBlock(status: SpendStatus, pressure: QuotaPressure | undefined, project: string): string | undefined {

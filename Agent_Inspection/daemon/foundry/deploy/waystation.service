@@ -9,7 +9,7 @@ ExecStart=/usr/bin/npm run daemon
 Environment=AGENT_TOWER_HOME=%h/.waystation
 Environment=FOUNDRY_HOME=%h/.foundry
 # Not the usual port, so it does not clash with Waystation on the computer you connect from.
-Environment=AGENT_TOWER_PORT=4318
+Environment=AGENT_TOWER_PORT=4328
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=60

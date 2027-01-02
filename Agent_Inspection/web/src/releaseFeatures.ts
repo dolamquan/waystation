@@ -2,5 +2,5 @@
 export const previewWorkspacesEnabled = import.meta.env.VITE_ENABLE_UNRELEASED_WORKSPACES === 'true';
 
 export function workspaceAvailable(view: string): boolean {
-  return previewWorkspacesEnabled || (view !== 'factory' && view !== 'architecture');
+  return previewWorkspacesEnabled || view !== 'architecture';
 }

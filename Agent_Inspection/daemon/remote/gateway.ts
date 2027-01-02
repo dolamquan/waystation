@@ -1,8 +1,9 @@
-import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type RequestOptions, type Server, type ServerResponse } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WS_PROTOCOL } from '../api/security.ts';
 import { UserError } from '../userError.ts';
+import { HELPER_PATH, JOB_HEADER, SEQ_HEADER } from '../foundry/helpers/wire.ts';
 import { requiredRole, roleAllows, socketRole } from './access.ts';
 import type { DeviceRegistry, RemoteDevice } from './devices.ts';
 
@@ -21,6 +22,8 @@ export interface GatewayOptions {
   readonly hostnames: readonly string[];
   readonly audit: (action: string, target: string, detail: unknown) => void;
   readonly now?: () => number;
+  /** Port of the running Foundry, which checks helper computers by their own keys. Undefined while it is off. */
+  readonly helperPort?: () => number | undefined;
 }
 
 export const DEVICE_COOKIE = 'waystation_device';
@@ -37,6 +40,7 @@ const MAX_PAIR_BODY = 4096;
 const NO_STORE = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 /** Request headers passed through to the local API; everything else (cookies included) stays here. */
 const FORWARD_HEADERS = ['content-type', 'content-length', 'accept', 'if-none-match'];
+const HELPER_HEADERS = ['content-type', 'content-length', 'authorization', JOB_HEADER, SEQ_HEADER];
 
 function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string | string[]> = {}): void {
   res.writeHead(status, { ...NO_STORE, 'content-type': 'application/json; charset=utf-8', ...headers });
@@ -81,7 +85,9 @@ export class RemoteGateway {
   private server?: Server;
   private sweep?: NodeJS.Timeout;
   private readonly sockets = new Map<string, Set<Duplex>>();
-  private pairAttempts: number[] = [];
+  private pairAttempts: readonly number[] = [];
+  /** Counted apart, so guesses at one kind of code cannot block the other. */
+  private helperAttempts: readonly number[] = [];
   private allowedHosts: ReadonlySet<string>;
 
   constructor(private readonly options: GatewayOptions, private readonly port: number) {
@@ -179,6 +185,7 @@ export class RemoteGateway {
       await this.handleRemote(method, pathname, req, res);
       return;
     }
+    if (pathname.startsWith(HELPER_PATH)) { this.forwardHelper(method, pathname, req, res); return; }
     const isApi = pathname.startsWith('/api/') || /^\/(hook|agent|team)\//.test(pathname) || pathname === '/mcp';
     if (!isApi) {
       // The UI shell is public, as it is locally.
@@ -205,7 +212,7 @@ export class RemoteGateway {
       return;
     }
     if (method === 'POST' && pathname === '/remote/pair') {
-      if (!this.allowPairAttempt()) { sendJson(res, 429, { error: 'Too many pairing attempts. Wait a minute and try again.' }); return; }
+      if (!this.allowPairAttempt('pairAttempts')) { sendJson(res, 429, { error: 'Too many pairing attempts. Wait a minute and try again.' }); return; }
       const body = (await readSmallBody(req, MAX_PAIR_BODY)) as Record<string, unknown>;
       const { device, token } = this.options.devices.completePairing(body.code, body.name);
       this.options.audit('remote_pair', device.id, { device: device.name, role: device.role });
@@ -233,10 +240,26 @@ export class RemoteGateway {
       : `${DEVICE_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`;
   }
 
-  private allowPairAttempt(): boolean {
+  private allowPairAttempt(kind: 'pairAttempts' | 'helperAttempts'): boolean {
     const now = this.now;
-    this.pairAttempts = [...this.pairAttempts.filter((at) => now - at < PAIR_WINDOW_MS), now];
-    return this.pairAttempts.length <= PAIR_LIMIT;
+    const recent = this[kind].filter((at) => now - at < PAIR_WINDOW_MS);
+    const allowed = recent.length < PAIR_LIMIT;
+    this[kind] = allowed ? [...recent, now] : recent;
+    return allowed;
+  }
+
+  /** Helper computers are not devices: they never get the local token, and reach nothing but Foundry's job desk. */
+  private forwardHelper(method: string, path: string, req: IncomingMessage, res: ServerResponse): void {
+    if (method !== 'POST') { sendJson(res, 405, { error: 'method not allowed' }); return; }
+    if (path === `${HELPER_PATH}pair` && !this.allowPairAttempt('helperAttempts')) { sendJson(res, 429, { error: 'Too many pairing attempts. Wait a minute and try again.' }); return; }
+    const port = this.options.helperPort?.();
+    if (!port) { sendJson(res, 503, { error: 'Foundry is not running.' }); return; }
+    const headers: Record<string, string> = {};
+    for (const name of HELPER_HEADERS) {
+      const value = req.headers[name];
+      if (typeof value === 'string') headers[name] = value;
+    }
+    this.pipe(req, res, { host: this.options.localHost, port, method, path, headers });
   }
 
   private forward(req: IncomingMessage, res: ServerResponse, path: string, device: RemoteDevice | undefined): void {
@@ -246,7 +269,11 @@ export class RemoteGateway {
       if (typeof value === 'string') headers[name] = value;
     }
     if (device) headers['x-tower-token'] = this.options.token;
-    const upstream = httpRequest({ host: this.options.localHost, port: this.options.localPort, method: req.method, path, headers }, (response) => {
+    this.pipe(req, res, { host: this.options.localHost, port: this.options.localPort, method: req.method, path, headers });
+  }
+
+  private pipe(req: IncomingMessage, res: ServerResponse, target: RequestOptions): void {
+    const upstream = httpRequest(target, (response) => {
       const out = { ...response.headers };
       const csp = out['content-security-policy'];
       if (typeof csp === 'string') out['content-security-policy'] = remoteCsp(csp);

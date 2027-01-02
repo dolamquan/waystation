@@ -3,6 +3,9 @@ import { foundryActivity, foundryBoard, foundryChanges, foundryTicket } from '..
 import { foundryHome } from '../../foundry/config.ts';
 import { actOnRepo, actOnTicket, addIdea, addLesson, addTicket, archiveFinished, forgetLesson, isRefusal, lessons, setPaused, switchOff, switchOn, wakeAgent } from '../../foundry/control.ts';
 import { addGitHubRepo, connectGitHub, gitHubState, startGitHubSetup } from '../../foundry/github.ts';
+import { helping, joinCenter, leaveCenter, setHelping } from '../../foundry/helpers/joined.ts';
+import { computers, inviteHelper } from '../../foundry/helpers/overview.ts';
+import { removeHelper } from '../../foundry/helpers/registry.ts';
 import { connectPhone, disconnectPhone } from '../../foundry/phone/link.ts';
 import { addRepo } from '../../foundry/repos.ts';
 import { UserError } from '../../userError.ts';
@@ -63,6 +66,32 @@ export function foundryRoutes(audit: (kind: string, subject: string) => void, ho
       audit('foundry_repo', name);
       return { ok: true, name };
     }),
+    route('GET', '/api/foundry/computers', () => ({ computers: computers(home, Date.now()) })),
+    route('POST', '/api/foundry/computers/invite', () => {
+      const invitation = inviteHelper(home, Date.now());
+      audit('foundry_helper_invite', home);
+      return { ok: true, ...invitation };
+    }),
+    route('POST', '/api/foundry/computers/:id/remove', ({ params }) => {
+      removeHelper(home, params[0]!);
+      audit('foundry_helper_remove', params[0]!);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/helping/join', async ({ body }) => {
+      await joinCenter(home, body);
+      audit('foundry_help_join', home);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/helping/settings', ({ body }) => {
+      setHelping(home, body);
+      audit('foundry_help_settings', home);
+      return { ok: true };
+    }),
+    route('POST', '/api/foundry/helping/leave', () => {
+      leaveCenter(home);
+      audit('foundry_help_leave', home);
+      return { ok: true };
+    }),
     route('GET', '/api/foundry/lessons', () => ({ lessons: lessons(home) })),
     route('POST', '/api/foundry/lessons', ({ body }) => {
       addLesson(home, body, Date.now());
@@ -92,6 +121,7 @@ export function foundryRoutes(audit: (kind: string, subject: string) => void, ho
       return { ok: true };
     }),
     route('POST', '/api/foundry/start', () => {
+      if (helping(home)) throw new UserError('This computer helps another one. Disconnect it under Computers before running Foundry here.');
       switchOn(home);
       audit('foundry_start', home);
       return { ok: true };

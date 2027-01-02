@@ -20,11 +20,13 @@ import type { ActivityEntry } from '../../daemon/foundry/activity.ts';
 import type { FoundryBoard, FoundryCard, FoundryChanges, FoundryRun, FoundryTicketDetail } from '../../daemon/foundry/board.ts';
 import type { FoundryAction, FoundryRepoAction } from '../../daemon/foundry/control.ts';
 import type { GitHubState, NewGitHubRepo } from '../../daemon/foundry/github.ts';
+import type { Computers, HelperCard } from '../../daemon/foundry/helpers/overview.ts';
 import type { Lesson } from '../../daemon/foundry/lessons.ts';
 import type { NewRepo } from '../../daemon/foundry/repos.ts';
 import type { OvernightRound, OvernightView } from '../../daemon/overnight/overnightLoop.ts';
 
 export type { OvernightRound, OvernightView };
+export type { Computers, HelperCard };
 export type { ActivityEntry, FoundryAction, FoundryBoard, FoundryCard, FoundryChanges, FoundryRun, FoundryTicketDetail };
 
 export type { Agent, AgentEvent, PendingInterception, TeamLogEntry, TeamMember, TeamTask, TeamView };
@@ -308,6 +310,12 @@ export const api = {
   setUpFoundryGitHub: () => request<{ ok: true; url: string }>('POST', '/api/foundry/github/setup'),
   connectFoundryGitHub: (app: { readonly appId: string; readonly key: string }) => request<{ ok: true }>('POST', '/api/foundry/github/app', app),
   addFoundryGitHubRepo: (repo: NewGitHubRepo) => request<{ ok: true; name: string }>('POST', '/api/foundry/github/repos', repo),
+  foundryComputers: () => request<{ computers: Computers }>('GET', '/api/foundry/computers'),
+  inviteFoundryHelper: () => request<{ ok: true; code: string; expires: number }>('POST', '/api/foundry/computers/invite'),
+  removeFoundryHelper: (id: string) => request<{ ok: true }>('POST', `/api/foundry/computers/${encodeURIComponent(id)}/remove`),
+  joinFoundryCenter: (center: { readonly url: string; readonly code: string }) => request<{ ok: true }>('POST', '/api/foundry/helping/join', center),
+  setFoundryHelping: (settings: { readonly on: boolean; readonly mode: 'idle' | 'always' }) => request<{ ok: true }>('POST', '/api/foundry/helping/settings', settings),
+  leaveFoundryCenter: () => request<{ ok: true }>('POST', '/api/foundry/helping/leave'),
   foundryLessons: () => request<{ lessons: readonly Lesson[] }>('GET', '/api/foundry/lessons'),
   addFoundryLesson: (lesson: { readonly repo: string; readonly text: string }) => request<{ ok: true }>('POST', '/api/foundry/lessons', lesson),
   forgetFoundryLesson: (id: number) => request<{ ok: true }>('POST', `/api/foundry/lessons/${id}/forget`),

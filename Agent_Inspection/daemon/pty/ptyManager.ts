@@ -23,6 +23,11 @@ const MIN_ROWS = 5;
 const MAX_ROWS = 200;
 const MAX_NAME_CHARS = 60;
 const MAX_INPUT_CHARS = 64 * 1024;
+/**
+ * How long ended consoles need before the daemon may exit. node-pty drains each one on a worker thread for a
+ * second after it is killed; on Windows, calling process.exit() during that time can freeze the process for good.
+ */
+export const CONSOLE_CLOSE_MS = 1500;
 /** Variables the daemon uses to talk to its own agents; a console never inherits them. */
 const PRIVATE_ENV_PREFIXES = ['WAYSTATION_', 'AGENT_TOWER_'];
 /**
@@ -196,6 +201,8 @@ export class PtyManager extends EventEmitter {
   /** Consoles whose process is still starting; they count against the cap before they are listed. */
   private starting = 0;
   private closed = false;
+  /** When a console was last ended; its native cleanup runs on for CONSOLE_CLOSE_MS. */
+  private lastEndedAt = 0;
 
   /** Specs from the previous run, offered to the operator but never launched on their own. */
   private readonly saved = new Map<string, SavedConsoleSpec>();
@@ -450,6 +457,7 @@ export class PtyManager extends EventEmitter {
   private end(entry: Entry): void {
     if (entry.info.state !== 'running') return;
     entry.handle.kill();
+    this.lastEndedAt = Date.now();
     this.emit('closing', entry.info);
   }
 
@@ -473,16 +481,24 @@ export class PtyManager extends EventEmitter {
     return true;
   }
 
-  /** Ends every process and refuses new consoles, including any still starting. The saved list is kept. */
-  shutdown(): void {
+  /**
+   * Ends every process straight away and refuses new consoles, including any still starting. The saved list is
+   * kept. The promise settles once it is safe for the daemon to exit.
+   */
+  shutdown(): Promise<void> {
     // Written before the processes end: their exits and the clear below must not shrink the saved list.
     this.persist();
     this.closed = true;
     for (const entry of this.entries.values()) {
-      if (entry.info.state === 'running') entry.handle.kill();
+      if (entry.info.state === 'running') {
+        entry.handle.kill();
+        this.lastEndedAt = Date.now();
+      }
       this.release(entry);
     }
     this.entries.clear();
+    const remaining = this.lastEndedAt + CONSOLE_CLOSE_MS - Date.now();
+    return remaining > 0 ? new Promise((resolve) => setTimeout(resolve, remaining)) : Promise.resolve();
   }
 
   /** Saves what to offer next start: consoles still on the board plus saved ones not yet handled. No output is stored. */
@@ -509,6 +525,7 @@ export class PtyManager extends EventEmitter {
 
   private exited(entry: Entry, code: number): void {
     if (entry.info.state === 'exited') return;
+    this.lastEndedAt = Date.now();
     entry.info = { ...entry.info, state: 'exited', exitCode: code };
     for (const listener of entry.listeners) listener({ type: 'exit', code });
     if (this.entries.has(entry.info.id)) this.emit('changed', this.list());

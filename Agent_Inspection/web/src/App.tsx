@@ -24,9 +24,6 @@ import { DesktopSetup } from './components/DesktopSetup.tsx';
 import { SessionHistory } from './components/SessionHistory.tsx';
 import { unseenReady } from './readyToLook.ts';
 import { useNeedsYou } from './components/consoles/useNeedsYou.ts';
-import { FactoryView, FactoryAttention } from './components/factory/FactoryView.tsx';
-import { useFactory } from './components/factory/useFactory.ts';
-import { FACTORY_ATTENTION } from '../../shared/factory.ts';
 import { useUiTheme } from './uiTheme.ts';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.tsx';
 import { ContentionPanel } from './components/ContentionPanel.tsx';
@@ -45,7 +42,7 @@ const ResearchView = lazy(() => import('./components/research/ResearchView.tsx')
 
 type Toast = { id: number; text: string; kind: 'ok' | 'error' };
 type Filter = string;
-type View = 'fleet' | 'consoles' | 'research' | 'attention' | 'ops' | 'library' | 'setup' | 'history' | 'factory' | 'architecture' | 'review' | 'foundry';
+type View = 'fleet' | 'consoles' | 'research' | 'attention' | 'ops' | 'library' | 'setup' | 'history' | 'architecture' | 'review' | 'foundry';
 const MODE_KEY = 'waystation-mode';
 
 /** The view the operator last chose between the station and the console board. */
@@ -55,7 +52,6 @@ function savedView(): View {
 const VIEW_TITLE: Record<View, { title: string; subtitle: string }> = {
   architecture: { title: 'Architecture', subtitle: 'Define roles, connect models and shape how agents work together' },
   fleet: { title: 'Agent overview', subtitle: 'Every coding session on this machine' },
-  factory: { title: 'Software factory', subtitle: 'From a scoped request to a checked change' },
   consoles: { title: 'Console board', subtitle: 'Claude Code, Codex and shell terminals side by side' },
   research: { title: 'Research', subtitle: 'Collect sources, question them and keep cited notes' },
   attention: { title: 'Needs attention', subtitle: 'Sessions waiting for your input or approval' },
@@ -93,9 +89,6 @@ export function App() {
   };
   const [powered, setPowered] = useState(() => Boolean(desktop()) || autostart() || isRemote());
   const tower = useTower(powered);
-  const factory = useFactory(powered && previewWorkspacesEnabled);
-  const [factoryItemId, setFactoryItemId] = useState<string>();
-  const factoryAttentionCount = factory.data?.items.filter(item => FACTORY_ATTENTION.includes(item.status)).length ?? 0;
   const consolesNeedingYou = useNeedsYou(powered);
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [historicalAgent, setHistoricalAgent] = useState<Agent>();
@@ -283,8 +276,7 @@ export function App() {
   const navItems: readonly NavItem[] = [
     { id: 'fleet', label: 'Agent overview', short: 'Overview', icon: 'grid', count: counts.total, alwaysCount: true, active: view === 'fleet', onSelect: () => { setView('fleet'); setSelectedId(undefined); setFilter('all'); setQuery(''); } },
     { id: 'consoles', label: 'Console board', short: 'Consoles', icon: 'terminal', count: consolesNeedingYou, alert: true, active: view === 'consoles', onSelect: () => { setView('consoles'); setSelectedId(undefined); } },
-    { id: 'attention', label: 'Needs attention', short: 'Needs you', icon: 'alert', count: counts.attention + factoryAttentionCount, alert: true, alwaysCount: true, active: view === 'attention', onSelect: () => { setView('attention'); setSelectedId(undefined); setFilter('all'); setQuery(''); } },
-    { id: 'factory', label: 'Software factory', icon: 'tower', count: factoryAttentionCount, alert: true, active: view === 'factory', onSelect: () => { setFactoryItemId(undefined); setView('factory'); setSelectedId(undefined); } },
+    { id: 'attention', label: 'Needs attention', short: 'Needs you', icon: 'alert', count: counts.attention, alert: true, alwaysCount: true, active: view === 'attention', onSelect: () => { setView('attention'); setSelectedId(undefined); setFilter('all'); setQuery(''); } },
     { id: 'foundry', label: 'Foundry', icon: 'layers', active: view === 'foundry', onSelect: () => { setView('foundry'); setSelectedId(undefined); } },
     { id: 'architecture', label: 'Architecture', icon: 'workflow', active: view === 'architecture', onSelect: () => { setView('architecture'); setSelectedId(undefined); } },
     { id: 'research', label: 'Research', icon: 'search', active: view === 'research', onSelect: () => { setView('research'); setSelectedId(undefined); } },
@@ -357,8 +349,6 @@ export function App() {
                     sheetOpen: teamsSheetOpen, onSheetOpen: setTeamsSheetOpen, onNewTeam: () => setShowNewTeam(true) }} />
               </Suspense>}
               {view === 'history' && <SessionHistory now={now} notify={notify} onOpen={agent => { setHistoricalAgent(agent); setSelectedId(agent.id); }} />}
-              {previewWorkspacesEnabled && view === 'factory' && <FactoryView data={factory.data} error={factory.error} refresh={factory.refresh} initialItemId={factoryItemId} onOpenAgent={setSelectedId} agents={tower.agents} connected={tower.connected} />}
-              {previewWorkspacesEnabled && view === 'attention' && <FactoryAttention items={factory.data?.items ?? []} onOpen={id => { setFactoryItemId(id); setView('factory'); }} />}
               {(view === 'fleet' || view === 'attention') && <>
               {view === 'fleet' && <AgentWorld agents={tower.agents} teams={tower.teams} onOpenTeam={openTeamOnBoard} selectedId={selectedId} connected={tower.connected} authError={tower.authError} onSelect={setSelectedId} onLaunch={launchIn} onNewTeam={newTeamIn} pending={tower.pending} notify={notify} ready={ready} onLook={lookAt} />}
 

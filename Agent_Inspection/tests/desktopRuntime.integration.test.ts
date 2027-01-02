@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -59,6 +60,49 @@ describe('real desktop daemon lifecycle', () => {
     expect(readDaemon(owner.home)).toBeUndefined();
     expect(await probeDaemon(info)).toBe(false);
   }, 45000);
+
+  it('exits by itself after a shutdown with consoles open', async () => {
+    const owner = await makeRuntime();
+    const info = await owner.start();
+    for (let index = 0; index < 2; index += 1) {
+      const response = await fetch(`http://127.0.0.1:${info.port}/api/consoles`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-tower-token': info.token },
+        body: JSON.stringify({ kind: 'shell', cwd: owner.home }),
+      });
+      expect(response.status).toBe(200);
+    }
+    // The freeze on exit only happens once the shells are up and drawing.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const child = owner.child!;
+    await owner.stop();
+    // A null code would mean the desktop had to end a frozen daemon.
+    expect(child.exitCode).toBe(0);
+    expect(owner.owned).toBe(false);
+  }, 90_000);
+
+  it('ends a daemon that finished its cleanup but froze while exiting', async () => {
+    const runtime = await makeRuntime();
+    const frozen = "process.on('message', () => process.send({ type: 'waystation:stopped' }, () => { for (;;); })); process.send('ready')";
+    const child = spawn(process.execPath, ['-e', frozen], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true });
+    await new Promise<void>((resolve) => child.once('message', () => resolve()));
+    runtime.child = child;
+    try { await runtime.stop(15_000); } finally { child.kill('SIGKILL'); }
+    expect(runtime.owned).toBe(false);
+  }, 30_000);
+
+  it('still ends a frozen daemon whose cleanup finished after the first wait ran out', async () => {
+    const runtime = await makeRuntime();
+    const late = "let asked = false; process.on('message', () => { if (asked) return; asked = true; setTimeout(() => process.send({ type: 'waystation:stopped' }, () => { for (;;); }), 1000); }); process.send('ready')";
+    const child = spawn(process.execPath, ['-e', late], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true });
+    await new Promise<void>((resolve) => child.once('message', () => resolve()));
+    runtime.child = child;
+    const gone = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    try {
+      await expect(runtime.stop(300)).rejects.toThrow(/still shutting down/);
+      await gone;
+    } finally { child.kill('SIGKILL'); }
+    expect(runtime.owned).toBe(false);
+  }, 15_000);
 
   it('shuts down after its desktop parent disconnects', async () => {
     const owner = await makeRuntime();

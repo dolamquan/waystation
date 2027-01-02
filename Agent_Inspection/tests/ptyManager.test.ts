@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_RUNNING_CONSOLES, PtyManager, SCROLLBACK_CHARS, commandLineFor, consoleEnv, validateCreate,
+  CONSOLE_CLOSE_MS,
 } from '../daemon/pty/ptyManager.ts';
 import { parseClientMessage } from '../daemon/pty/ptySocket.ts';
 import { ConsoleInputError, type ConsoleServerMessage, type PtyHandle, type PtySpawn } from '../daemon/pty/types.ts';
@@ -252,6 +253,41 @@ describe('PtyManager', () => {
     manager.kill(id);
     manager.dismiss(id);
     expect(closing).toEqual(['codex']);
+  });
+
+  it('finishes shutting down only once the ended consoles have had time to close', async () => {
+    const manager = new PtyManager(spawn);
+    await manager.create({ kind: 'shell', cwd: folder });
+    vi.useFakeTimers();
+    try {
+      let done = false;
+      const closing = manager.shutdown().then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(CONSOLE_CLOSE_MS - 1);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await closing;
+      expect(done).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('also waits for a console that was closed just before shutting down', async () => {
+    const manager = new PtyManager(spawn);
+    const { id } = await manager.create({ kind: 'shell', cwd: folder });
+    vi.useFakeTimers();
+    try {
+      manager.dismiss(id);
+      await vi.advanceTimersByTimeAsync(500);
+      let done = false;
+      const closing = manager.shutdown().then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(CONSOLE_CLOSE_MS - 501);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await closing;
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('shuts down at once when no console is running', async () => {
+    await expect(new PtyManager(spawn).shutdown()).resolves.toBeUndefined();
   });
 
   it('ends every process on shutdown', async () => {

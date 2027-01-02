@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type FoundryBoard, type FoundryCard } from '../api.ts';
+import { ComputersPanel } from './FoundryComputers.tsx';
 import { FoundryStatus, NewIdea, NewTicket, agentName, type Act, type Adding } from './FoundryControls.tsx';
 import { TicketDetail } from './FoundryDetail.tsx';
 import { LessonsPanel } from './FoundryLessons.tsx';
@@ -138,6 +139,7 @@ export function FoundryView({ notify }: { readonly notify: (text: string, kind?:
     {adding === 'ticket' && <NewTicket repos={board.repos} act={act} onClose={close} />}
     {adding === 'repo' && <AddRepo act={act} onClose={close} />}
     {adding === 'lessons' && <LessonsPanel repos={board.repos} act={act} onSelect={setSelectedId} onClose={close} />}
+    {adding === 'computers' && <ComputersPanel act={act} onSelect={setSelectedId} onClose={close} />}
     {adding === 'phone' && <PhonePanel board={board} act={act} onClose={close} />}
     {error && <p role="alert">Couldn’t refresh. Showing the last known state. {error}</p>}
     {board.tickets.length === 0 && !board.hidden

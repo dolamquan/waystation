@@ -2,6 +2,7 @@ import type { PlanLimit } from '../usage/windowTypes.ts';
 import type { VendorName } from './config.ts';
 import { clearStaleLocks } from './git.ts';
 import { AGENT_STAGES, WORK_STATUSES, isApproved, type Ticket, type TicketEvent, type TicketStatus, type WorkStatus } from './pipeline.ts';
+import { HelperLost } from './helpers/wire.ts';
 import { Merger } from './merger.ts';
 import { planLimitsOnly, restFor } from './quota.ts';
 import { refine } from './refine.ts';
@@ -37,7 +38,7 @@ export interface DispatcherDeps {
   readonly paused?: () => boolean;
 }
 
-interface Active { readonly ticket: Ticket; readonly vendor: Vendor | null; readonly abort: AbortController; readonly wrapUp: AbortController; readonly done: Promise<void> }
+interface Active { readonly ticket: Ticket; readonly vendor: Vendor | null; readonly abort: AbortController; readonly wrapUp: AbortController; readonly done: Promise<void>; /** Another computer does it. */ readonly away: boolean }
 
 const FAILED_EVENTS: readonly TicketEvent['kind'][] = ['stage_failed', 'block', 'checks_failed'];
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -130,7 +131,7 @@ export class Dispatcher {
   }
 
   /** One check, publish or merge at a time keeps a laptop usable. */
-  private get handsFull(): boolean { return this.merging !== undefined || [...this.active.values()].some(entry => !entry.vendor); }
+  private get handsFull(): boolean { return this.merging !== undefined || [...this.active.values()].some(entry => !entry.vendor && !entry.away); }
 
   private async mergeNext(): Promise<void> {
     if (this.handsFull) return;
@@ -246,7 +247,8 @@ export class Dispatcher {
     const stage = ticket.status as WorkStatus;
     const vendor = this.vendorFor(ticket);
     if (vendor === undefined) return;
-    if (!vendor && this.handsFull) return;
+    const away = stage === 'check' && [...this.active.values()].filter(entry => entry.away).length < (this.deps.stages.sandbox.checkRoom?.() ?? 0);
+    if (!vendor && !away && this.handsFull) return;
 
     const runId = store.startRun(ticket.id, stage, vendor?.name ?? null, this.now);
     const abort = new AbortController();
@@ -259,7 +261,7 @@ export class Dispatcher {
     const done = this.work({ ticket, runId, signal: abort.signal, wrapUp: wrapUp.signal, checkpoint, after: this.after(ticket) }, stage, vendor)
       .catch((error: unknown) => log('run bookkeeping failed', { ticket: ticket.id, error: messageOf(error) }))
       .finally(() => this.active.delete(ticket.id));
-    this.active.set(ticket.id, { ticket, vendor, abort, wrapUp, done });
+    this.active.set(ticket.id, { ticket, vendor, abort, wrapUp, done, away });
   }
 
   private async work(job: StageJob, stage: WorkStatus, vendor: Vendor | null): Promise<void> {
@@ -281,6 +283,12 @@ export class Dispatcher {
         return;
       }
       const message = messageOf(error);
+      if (error instanceof HelperLost) {
+        // Not the ticket's fault. It stays where it was, so it starts again at the next look.
+        store.endRun(job.runId, 'cancelled', `${message} It starts again.`, this.now);
+        log('starting over after losing a helper', { ticket, stage, why: message });
+        return;
+      }
       store.applyResult(job.ticket, { kind: 'stage_failed', message }, this.now);
       store.endRun(job.runId, 'failed', message, this.now);
       log('failed', { ticket, stage, error: message });

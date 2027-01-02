@@ -1,4 +1,7 @@
 import type { TowerStore } from '../store/db.ts';
+import { foundryHome } from '../foundry/config.ts';
+import { readHubState } from '../foundry/helpers/hub.ts';
+import { dispatcherRunning } from '../foundry/store.ts';
 import { UserError } from '../userError.ts';
 import { isRemoteRole } from './access.ts';
 import { DeviceRegistry, type PairingOffer, type RemoteDevice } from './devices.ts';
@@ -168,6 +171,7 @@ export class RemoteAccess {
 
   private async startGateway(config: RemoteConfig): Promise<void> {
     const gateway = new RemoteGateway({
+      helperPort: () => (dispatcherRunning(foundryHome()) ? readHubState(foundryHome())?.port : undefined),
       devices: this.devices,
       localHost: this.options.localHost,
       localPort: this.options.localPort,

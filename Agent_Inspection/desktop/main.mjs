@@ -31,6 +31,8 @@ let socket;
 let reconnectTimer;
 let finalQuit = false;
 let quitPromise;
+/** True while a question about quitting is on screen. */
+let askingToQuit = false;
 let connecting = false;
 let notice;
 let updates;
@@ -311,6 +313,35 @@ async function recover(message, replaceWindow = false) {
   } else { void requestQuit(false); }
 }
 
+/** Stops the daemon this window started. Asks about forcing it only if it takes too long, and stops asking once it is gone. */
+async function stopOwnedDaemon() {
+  while (runtime?.owned) {
+    try { await runtime.stop(); }
+    catch (error) {
+      if (!runtime.owned) return;
+      const ended = new AbortController();
+      runtime.child.once('exit', () => ended.abort());
+      showWindow();
+      askingToQuit = true;
+      const decision = await dialog.showMessageBox(mainWindow, { type: 'warning', title: 'Waystation is shutting down', message: error.message, detail: 'Force quit ends the daemon and its child processes immediately. Normal approval cleanup may not finish.', buttons: ['Keep waiting', 'Force quit'], defaultId: 0, cancelId: 0, signal: ended.signal }).finally(() => { askingToQuit = false; });
+      mainWindow.hide();
+      if (decision.response !== 1) continue;
+      try { runtime.forceStop(); }
+      catch (failure) { console.error('Could not force the daemon to stop:', redactToken(failure.message)); }
+      return;
+    }
+  }
+}
+
+/**
+ * Ends the process as soon as Electron has finished quitting. Left alone it can stay in the background for many
+ * seconds with no window. A waiting update is left alone: its installer starts from the same event.
+ */
+function endPromptlyAfterQuit() {
+  if (updates?.state.phase === 'ready') return;
+  app.once('quit', () => process.reallyExit(0));
+}
+
 async function finishQuit(confirm) {
   if (confirm && runtime?.owned && runtime.info) {
     let state;
@@ -318,28 +349,33 @@ async function finishQuit(confirm) {
     const active = state?.agents.filter((agent) => (agent.tier === 'A' || agent.managed || agent.inTerminal) && agent.status !== 'stopped').length ?? 0;
     const held = state?.pending.length ?? 0;
     if (active || held) {
-      const decision = await dialog.showMessageBox(mainWindow, { type: 'question', title: 'Quit Waystation?', message: `Quit and stop ${active} managed agent${active === 1 ? '' : 's'}?`, detail: `Schedules stop until you reopen Waystation. ${held} held approval${held === 1 ? '' : 's'} will be released. Your external agent sessions stay in their terminals.`, buttons: ['Keep running', 'Quit Waystation'], defaultId: 0, cancelId: 0 });
+      // The question belongs to this window. Over a hidden one it has no taskbar button and is easy to lose.
+      showWindow();
+      askingToQuit = true;
+      const decision = await dialog.showMessageBox(mainWindow, { type: 'question', title: 'Quit Waystation?', message: `Quit and stop ${active} managed agent${active === 1 ? '' : 's'}?`, detail: `Schedules stop until you reopen Waystation. ${held} held approval${held === 1 ? '' : 's'} will be released. Your external agent sessions stay in their terminals.`, buttons: ['Keep running', 'Quit Waystation'], defaultId: 0, cancelId: 0 }).finally(() => { askingToQuit = false; });
       if (decision.response !== 1) return;
     }
   }
   closeFeed();
   notice?.close();
   persistWindow();
-  while (runtime?.owned) {
-    try { await runtime.stop(); }
-    catch (error) {
-      const decision = await dialog.showMessageBox(mainWindow, { type: 'warning', title: 'Waystation is shutting down', message: error.message, detail: 'Force quit ends the daemon and its child processes immediately. Normal approval cleanup may not finish.', buttons: ['Keep waiting', 'Force quit'], defaultId: 0, cancelId: 0 });
-      if (decision.response === 1) { runtime.forceStop(); break; }
-    }
+  // Quit has been accepted: close the window now and let the daemon finish its cleanup in the background.
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.session.flushStorageData();
+    mainWindow.hide();
   }
+  await stopOwnedDaemon();
   finalQuit = true;
   tray?.destroy();
   // An adopted daemon needs no asynchronous stop. Finish the original
   // before-quit event before asking Electron to quit a second time.
+  endPromptlyAfterQuit();
   setImmediate(() => app.quit());
 }
 
 function requestQuit(confirm = true) {
+  // Choosing Quit again brings a covered question back to the front.
+  if (askingToQuit) showWindow();
   if (!quitPromise) quitPromise = finishQuit(confirm).catch((error) => {
     console.error('Could not quit Waystation:', redactToken(error.message));
   }).finally(() => { quitPromise = undefined; });

@@ -3,6 +3,9 @@ import { readFileSync, rmSync } from 'node:fs';
 import { join, isAbsolute } from 'node:path';
 import { parseDaemonInfo, isFreshDaemonInfo, forwardRedacted } from '../scripts/waystation.mjs';
 
+/** How long a daemon that reported its cleanup complete gets to exit before the desktop ends it. */
+const EXIT_GRACE_MS = 3000;
+
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** @typedef {{port: number, token: string, pid: number, startedAt: number, dev: boolean}} DaemonInfo */
 
@@ -82,6 +85,8 @@ export class DesktopRuntime {
   /** @type {DaemonInfo | undefined} */
   info = undefined;
   stopping = false;
+  /** @type {import('node:child_process').ChildProcess | undefined} */
+  watched = undefined;
   /** @type {(code: number | null) => void} */
   onExit = () => {};
 
@@ -136,11 +141,25 @@ export class DesktopRuntime {
     throw new Error('The daemon did not become ready within 60 seconds. Check the port and Node version, then try again.');
   }
 
+  /**
+   * Ends a daemon that reported its cleanup complete but froze while exiting. Everything is saved and released by
+   * then. Watched once per daemon, not per stop() call, because the report can arrive after a stop() has timed out.
+   * @param {import('node:child_process').ChildProcess} child
+   */
+  endIfFrozen(child) {
+    if (this.watched === child) return;
+    this.watched = child;
+    let grace;
+    child.on('message', (message) => { if (message?.type === 'waystation:stopped') grace ??= setTimeout(() => child.kill(), EXIT_GRACE_MS); });
+    child.once('exit', () => clearTimeout(grace));
+  }
+
   async stop(timeout = 20000) {
     const child = this.child;
     // A terminal-started daemon belongs to its terminal, not this window.
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
     this.stopping = true;
+    this.endIfFrozen(child);
     await new Promise((resolve, reject) => {
       const send = () => { if (child.connected) child.send({ type: 'waystation:shutdown' }, (error) => { if (error && child.connected) child.disconnect(); }); };
       const retry = setInterval(send, 200);

@@ -225,7 +225,7 @@ export class AgentOps {
     }
   }
 
-  /** Why a schedule or factory stage for this vendor and folder should wait, or undefined to go ahead. */
+  /** Why a schedule for this vendor and folder should wait, or undefined to go ahead. */
   async automatedLaunchBlock(vendor: string, cwd: string | undefined, now = Date.now()): Promise<string | undefined> {
     const config = this.spendCap();
     const pressure = config.quotaPausePercent === undefined ? undefined

@@ -9,6 +9,7 @@ import { startServer } from './api/server.ts';
 import { DEV_WEB_PORT } from './api/security.ts';
 import { acquireInstance, pidIsAlive } from './runtime/instance.ts';
 import { foundryHome } from './foundry/config.ts';
+import { HelperClient } from './foundry/helpers/client.ts';
 import { KeepRunning } from './foundry/keepRunning.ts';
 import { findTailnetBinary, tailnetHostname } from './remote/tailnet.ts';
 
@@ -19,6 +20,16 @@ const dev = process.argv.includes('--dev');
 process.on('unhandledRejection', (reason) => console.error('[tower] unhandled rejection:', reason));
 process.on('uncaughtException', (error) => console.error('[tower] uncaught exception:', error));
 
+/** Tells the desktop that cleanup is complete, so it can end this process if the exit itself freezes. */
+function tellDesktopStopped(): Promise<void> {
+  return new Promise((resolve) => {
+    if (!process.send || !process.connected) { resolve(); return; }
+    process.send({ type: 'waystation:stopped' }, () => resolve());
+  });
+}
+
+const HELPER_EXIT_MS = 8_000;
+
 async function main(): Promise<void> {
   mkdirSync(paths.towerHome, { recursive: true });
   const releaseInstance = acquireInstance(join(paths.towerHome, 'daemon.lock'));
@@ -28,6 +39,7 @@ async function main(): Promise<void> {
   let shuttingDown = false;
   const startedAt = Date.now();
   const foundry = new KeepRunning(foundryHome());
+  const helper = new HelperClient({ home: foundryHome() });
   const shutdown = async (code = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -39,10 +51,13 @@ async function main(): Promise<void> {
         rmSync(paths.mcpInfo, { force: true });
       }
       tower?.releaseAllIntercepts();
+      // Gives a running job back, without letting a slow Docker hold up the exit.
+      await Promise.race([helper.end(), new Promise(resolve => { setTimeout(resolve, HELPER_EXIT_MS); })]);
       server?.close();
       await tower?.shutdown();
     } finally {
       releaseInstance();
+      await tellDesktopStopped();
       process.exit(code);
     }
   };
@@ -74,7 +89,7 @@ async function main(): Promise<void> {
     writeFileSync(paths.mcpInfo, JSON.stringify({ url: `http://${DAEMON_HOST}:${DAEMON_PORT}`, token: tower.library.automation.token }), { mode: 0o600 });
     published = true;
     // Test and demo copies of Waystation use their own data folder, and must not start the owner's Foundry.
-    if (usesDefaultHome || process.env.FOUNDRY_HOME) foundry.begin();
+    if (usesDefaultHome || process.env.FOUNDRY_HOME) { foundry.begin(); helper.begin(); }
     if (process.env.WAYSTATION_DESKTOP === '1') {
       console.log('Waystation desktop daemon is ready. Opening the application window.');
     } else {

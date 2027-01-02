@@ -10,7 +10,7 @@ export type VendorName = (typeof VENDOR_NAMES)[number];
 
 const stepSchema = z.string().min(1).max(2_000);
 const modelName = z.string().regex(/^[A-Za-z0-9][\w.:[\]-]*$/);
-const repoRulesSchema = z.strictObject({
+export const repoRulesSchema = z.strictObject({
   setup: stepSchema.optional(),
   checks: z.array(z.strictObject({ name: z.string().min(1).max(80), run: stepSchema })).min(1).max(20),
 });

@@ -71,7 +71,7 @@ configuration presets rather than stages.
 | B3 | MEDIUM | Docker images are mutable tags with `--pull never`, and a missing image gives a generic error. | `sandboxes.ts:12` | Open |
 | B4 | MEDIUM | QuickJS errors are swallowed, and QuickJS runs on the daemon's main thread. | `sandboxes.ts:48,59` | Partly fixed: evaluator code errors are surfaced (sanitized). QuickJS still runs on the main thread |
 | B5 | MEDIUM | Isolation relies on Docker defaults only (no gVisor or seccomp profile). The "restricted network" is an allowlist of declared endpoints, not egress control. | `sandboxes.ts:54`, `platform.ts:129` | Open |
-| B6 | HIGH | Factory checks spawn host shell commands that inherit the daemon's full environment. | `factory/checks.ts:12` | Open |
+| B6 | HIGH | Factory checks spawn host shell commands that inherit the daemon's full environment. | `factory/checks.ts:12` | Removed with the Software factory |
 
 ## C. Evaluation and release lifecycle
 
@@ -89,7 +89,7 @@ configuration presets rather than stages.
 | C10 | MEDIUM | No replay with recorded tool outputs. | `runs.ts:67` | Open |
 | C11 | MEDIUM | Thin audit: pause/resume and dataset, evaluator and experiment changes are not audited. | `platform.ts` | Partly fixed: promote, rollback, override, status changes, dataset/evaluator publishes and experiment starts are audited |
 | C12 | MEDIUM | Whole-table scans on every tick and full definition snapshots on every run. | `evaluations.ts:74`, `runs.ts:78` | Open |
-| C13 | LOW | The factory is a second, unrelated "pipeline" that uses the same vocabulary. | `daemon/factory` | Open |
+| C13 | LOW | The factory is a second, unrelated "pipeline" that uses the same vocabulary. | `daemon/factory` | Removed with the Software factory |
 
 ## D. Agent definition and creation
 

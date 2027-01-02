@@ -47,7 +47,7 @@ function Agents({ board, act }: { readonly board: FoundryBoard; readonly act: Ac
   })}</ul>;
 }
 
-export type Adding = 'idea' | 'ticket' | 'repo' | 'phone' | 'lessons';
+export type Adding = 'idea' | 'ticket' | 'repo' | 'phone' | 'lessons' | 'computers';
 
 export function FoundryStatus({ board, act, onAdd }: { readonly board: FoundryBoard; readonly act: Act; readonly onAdd: (what: Adding) => void }) {
   const { busy, run } = useBusy(act);
@@ -60,6 +60,7 @@ export function FoundryStatus({ board, act, onAdd }: { readonly board: FoundryBo
       <button className="btn" disabled={!board.repos.length} onClick={() => onAdd('ticket')}>New ticket</button>
       <button className="btn" onClick={() => onAdd('repo')}>Add repo</button>
       <button className="btn" disabled={!board.repos.length} onClick={() => onAdd('lessons')}>Lessons</button>
+      <button className="btn" onClick={() => onAdd('computers')}>Computers</button>
       <button className="btn" onClick={() => onAdd('phone')}>{board.phone.status === 'linked' ? 'Phone' : 'Connect phone'}</button>
       <span className={`status-pill ${board.running && !board.stopping && !board.paused ? 'status-active' : 'status-warning'}`}>{label}</span>
       {board.running && !board.stopping && (board.paused

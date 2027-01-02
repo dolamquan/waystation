@@ -244,7 +244,6 @@ export function startServer(opts: ServerOptions): Promise<Server> {
   tower.teams.setEndpoint(`http://${host}:${port}`);
   tower.library.notifier.setEndpoint(`http://${host}:${port}`);
   tower.library.automation.setEndpoint(`http://${host}:${port}`);
-  tower.factory.setEndpoint(`http://${host}:${port}`);
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost');

@@ -68,7 +68,6 @@ import { scanProcesses } from './collectors/processScanner.ts';
 import { UserError } from './userError.ts';
 import { PreviewManager } from './preview/manager.ts';
 import { BrowserTiles } from './browser/browserTiles.ts';
-import { FactoryEngine, type FactoryHost } from './factory/engine.ts';
 import { EventTriggers, gitHead } from './architecture/eventTriggers.ts';
 import { ChatBridges } from './architecture/chatBridges.ts';
 import { OvernightLoop } from './overnight/overnightLoop.ts';
@@ -76,9 +75,6 @@ import { OvernightLoop } from './overnight/overnightLoop.ts';
 export { UserError };
 
 export interface TowerOptions {
-  /** Isolated execution for factory integration tests; production uses managed providers. */
-  readonly factoryHost?: FactoryHost;
-  readonly factoryRoot?: string;
   /** Where research projects live. Tests point this at a temp folder. */
   readonly researchRoot?: string;
   /** Where library files live. Tests point these at temp folders. */
@@ -180,7 +176,6 @@ export class Tower {
   readonly previews = new PreviewManager();
   readonly browsers: BrowserTiles;
   /** Persistent requests, workflow gates and revision-bound validation. */
-  readonly factory: FactoryEngine;
   /** 5-hour and weekly plan windows: real where the vendor reports them, else estimated from local transcripts. */
   readonly usageWindows = new UsageWindows({
     claudeProjectsDir: claudePaths.projects,
@@ -308,19 +303,6 @@ export class Tower {
       library: this.library, cliSessions: this.cliSessions, cli: this.cli,
     });
     this.teams = this.teamOps.manager;
-    this.factory = new FactoryEngine(this.store, options.factoryHost ?? {
-      launch: input => {
-        const agent = this.managed.launch(input).snapshot();
-        this.history.remember(agent); this.history.rememberLaunch(agent.id, input);
-        this.store.audit('factory_agent_launch', agent.id, { vendor: input.vendor, cwd: input.cwd });
-        return agent;
-      },
-      agent: id => this.registry.get(id),
-      events: id => this.store.eventsFor(id),
-      stop: id => this.managed.get(id)?.stop() ?? Promise.resolve(),
-      // `ops` is created below; the factory only asks once work starts.
-      gate: (vendor, cwd) => this.ops.automatedLaunchBlock(vendor, cwd),
-    }, options.factoryRoot ?? join(paths.towerHome, 'factory'));
     this.registry.on('agents', () => { if (!this.shuttingDown) this.consoleLinks.request(); });
     this.consoles.on('changed', () => { if (!this.shuttingDown) { this.consoleLinks.request(); this.syncWaiting(); } });
     // Its session is over: look again soon, so it does not linger on the board as an observed one until the next poll.
@@ -447,7 +429,6 @@ export class Tower {
       }, ORPHANED_REVIEWER_SWEEP_MS),
     ];
     this.ops.start();
-    this.factory.start();
     this.startAgentTriggers();
   }
 
@@ -480,19 +461,18 @@ export class Tower {
     await this.library.agentEvaluations.shutdown();
     await this.library.agentRuns.shutdown();
     await this.library.agentSandboxes.shutdown();
-    await this.factory.shutdown();
     this.history.shutdown();
     for (const session of this.history.list(this.registry.list())) this.holdMessages(session.id, 'Waystation stopped. Review this message before sending it.');
     this.terminals.close();
     this.consoleLinks.stop();
-    this.consoles.shutdown();
+    const consolesClosed = this.consoles.shutdown();
     this.timers.forEach(clearInterval);
     this.cliSessions.stop();
     this.claude.stop();
     this.codex.stop();
     this.processes.stop();
     this.teams.shutdown();
-    await Promise.all([this.managed.stopAll(), this.previews.stopAll(), this.copilotAccount.stop(), this.browsers.shutdown()]);
+    await Promise.all([consolesClosed, this.managed.stopAll(), this.previews.stopAll(), this.copilotAccount.stop(), this.browsers.shutdown()]);
     this.ops.stop();
     this.store.close();
   }

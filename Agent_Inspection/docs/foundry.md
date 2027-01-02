@@ -140,6 +140,28 @@ That needs a browser on the machine Waystation runs on. For a second machine, op
 private key**, and enter the App ID and that key under **I already have a GitHub App**. To do it all by hand, create an App with **Contents** and **Pull requests** set to read and write, **Checks** and
 **Commit statuses** set to read-only, and no webhook. Install it on the repos you choose, put its ID under `github.appId`, and save its key as `secrets/github-app.pem`.
 
+## Several computers
+
+One computer is the **center**: Foundry runs there, and it keeps the tickets, repos and logins. Others can **help** it, and need only
+Waystation, Docker and the container images (`npm run foundry -- images`). Do not start Foundry on a helper.
+
+1. On the center, turn on **Remote access**, so the helper can reach it over your private network.
+2. On the center: **Foundry → Computers → Add a computer**. It shows a code that works once, for 10 minutes.
+3. On the helper: open its own Waystation, **Foundry → Computers → Let this computer help**, and enter the center's `https://` address and the code.
+
+A helper takes work only when it is plugged in and nobody has touched it for 10 minutes, or always if you choose so. It uses at most
+half of its processor. When you come back, the current job finishes but no new one starts; **Stop helping now** ends it at once.
+It stays awake during a job, but its own sleep settings apply in between, and it cannot help while asleep or while Waystation is closed.
+Telling whether a computer is in use works on Windows; on Linux, choose **Always**.
+
+- **Tests** go to a free helper first. If it disappears, the center runs them instead.
+- **Claude** jobs go to a helper when the center is already busy. If the helper disappears, the job starts over, and the
+  ticket does not count it as a failure.
+- **Codex** always runs on the center. Its login renews itself during a job, and would be lost if the helper vanished then.
+
+There is still one Claude job and one Codex job at a time, because your plans' limits are shared. Helpers mostly save the center work
+and let tests of several tickets run side by side.
+
 ## Use
 
 ```sh
@@ -159,6 +181,8 @@ npm run foundry -- list
 - GitHub credentials never enter a container.
 - Checks come from your `config.yml` or the main branch, so a ticket cannot loosen its own. After fixing them there, use `retry <id> --fresh`.
 - Approval covers the exact ticket text.
+- A helper gets one job at a time with the repo it is about, and the Claude token if it is a Claude job. It has a key of its own that
+  opens nothing else in Waystation; **Remove** ends it. The center trusts a helper's results, so add only computers you own.
 
 **What it cannot prevent:** an agent's container holds that vendor's login, and code running there could read it. That includes
 the reviewer, which may run the code it reviews. Use
@@ -177,6 +201,7 @@ triggered by `foundry/**` branches get no secrets and a read-only token.
 | Merging fails | The ticket says why, for example a conflict. Correct it, take it over, or try again. |
 | Main breaks after a merge | That repo waits until you undo the merge or carry on. |
 | Bot is silent | Check that Foundry is running, then look for a **Phone** message in the tab. |
+| A helper sleeps or goes offline | Its job goes elsewhere after about a minute and a half. |
 | Crash or timeout | Retried after a delay; `blocked` after 3 in a row. |
 | Foundry or the machine restarts | Work continues from the last finished stage. |
 

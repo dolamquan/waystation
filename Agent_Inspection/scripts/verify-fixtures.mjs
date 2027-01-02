@@ -12,7 +12,6 @@ export async function mockAppShell(page, folders = []) {
   const day = new Date().toISOString().slice(0, 10);
   const answer = (path, json) => page.route(`**${path}`, route => route.request().method() === 'GET' ? route.fulfill({ json }) : route.fallback());
   await answer('/api/project-folders', { folders });
-  await answer('/api/factory', { items: [], sources: [] });
   await answer('/api/review/inbox', { items: [] });
   await answer('/api/spend-cap', { config: { projects: {}, constrainRunning: false }, status: { day, totalUsd: 0, scopes: [] } });
   await answer('/api/providers/claude/models', { models: [] });

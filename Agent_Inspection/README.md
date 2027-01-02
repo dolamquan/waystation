@@ -6,7 +6,7 @@
 
 ## Why Waystation
 
-**Coming soon:** Software factory and Architecture are unavailable in public builds. Their tabs show a blurred label and “Coming soon.” The Architecture and agent-platform capabilities described below are development previews.
+**Coming soon:** Architecture is unavailable in public builds. Its tab shows a blurred label and “Coming soon.” The Architecture and agent-platform capabilities described below are development previews.
 
 Construct [multipurpose agents in the Architecture workspace](docs/architecture-workspace.md), with [executable resources and an activity dashboard](docs/agent-resources.md). Configure SQLite/PostgreSQL memory, build JavaScript or HTTP tools, and deliver outputs to files or webhooks. Choose a restrained coding runtime or an OpenAI, Anthropic, or compatible API brain, keeping keys separate from the graph. Run agents and manage history, logs, approvals, cancellations, and retries across architectures. Designs save locally, with undo for manual and architect edits.
 
@@ -148,8 +148,8 @@ It steps in one level at a time:
 - `AGENT_TOWER_BREAKER_HARD_STOP=1`: allow the last level, stopping the agent.
 
 **Daily spend cap** (**Usage & schedules → Usage**). Set a cap for all agents together and per project folder, per local day (list-price estimates).
-- Over a cap, scheduled runs and software-factory stages wait instead of launching, and running agents launched here are moved to approval-per-tool-call through the runaway guard (once per agent per day; **Clear guard** lets one carry on). Agents you launch yourself are never blocked.
-- Optionally hold schedules and factory stages while a vendor's plan window (Usage windows) is at 80, 90 or 95% or more. A waiting factory stage starts by itself when the cap or window allows; a schedule keeps retrying until its normal 10-minute catch-up window ends.
+- Over a cap, scheduled runs wait instead of launching, and running agents launched here are moved to approval-per-tool-call through the runaway guard (once per agent per day; **Clear guard** lets one carry on). Agents you launch yourself are never blocked.
+- Optionally hold schedules while a vendor's plan window (Usage windows) is at 80, 90 or 95% or more. A schedule keeps retrying until its normal 10-minute catch-up window ends.
 - A banner at the top of the workspace appears when a cap is nearly used (80%) or exceeded.
 
 **Agents editing the same file.** When two agents in the same checkout (not separate worktrees, and not a parent with its own subagent) write the same file within 10 minutes, both cards show **Shared file** and a panel lists the file. **Tell them** messages each agent that can receive messages; **Move … to a worktree** creates a `waystation/<name>-<id>` branch worktree from the last commit, starts a new agent there with a summary of the original's recent work, and stops the original. Uncommitted edits stay in the shared checkout.
@@ -245,12 +245,6 @@ The project folder must be the top of its own git repository; a subfolder of a l
 
 Teams survive a tower restart. They come back as **Stopped**, and **Resume** relaunches their members.
 
-## Software factory (coming soon)
-
-Open **Software factory** to configure a project’s reusable planner, builder and reviewer, required checks, approval points and repair limits. Its six sections are **Overview**, **Work**, **Agents**, **Workflows**, **Quality**, and **Settings**. Queue scoped requests with acceptance criteria, approve plans, inspect real branch diffs and check evidence, then accept and explicitly merge a candidate. Active work recovers paused after a restart. Factory decisions also appear in **Needs attention**.
-
-See the [software factory guide](docs/software-factory.md) for setup, lifecycle behavior, first-version limits, and verification commands.
-
 ## Hooks
 
 **Install hooks** adds one small script (`claude-hook.mjs`, copied to `%LOCALAPPDATA%\agent-tower\hooks`) to `~/.claude/settings.json`. It is registered for these events:
@@ -341,7 +335,7 @@ Before publishing, use the [publication guide](docs/publication.md). `npm run ex
 
 ## Development
 
-To enable the unreleased Software factory and Architecture workspaces in a development checkout, create `web/.env.local` with `VITE_ENABLE_UNRELEASED_WORKSPACES=true`, then restart Vite or rebuild. The file is ignored by Git. Leave this variable unset for public builds; it controls UI availability, not API authorization.
+To enable the unreleased Architecture workspace in a development checkout, create `web/.env.local` with `VITE_ENABLE_UNRELEASED_WORKSPACES=true`, then restart Vite or rebuild. The file is ignored by Git. Leave this variable unset for public builds; it controls UI availability, not API authorization.
 
 ```bash
 npm run daemon:dev   # daemon that also trusts the Vite dev server origin

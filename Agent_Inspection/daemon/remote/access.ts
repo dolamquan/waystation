@@ -17,12 +17,12 @@ const route = (path: string): RegExp => new RegExp(`^${path.replace(/:\w+/g, SEG
 const VIEW_GETS = [
   '/api/state', '/api/health', '/api/agents/:id/events', '/api/agents/:id/queue', '/api/agents/:id/outputs',
   '/api/agents/:id/review', '/api/teams', '/api/teams/:id/log',
-  '/api/factory', '/api/usage', '/api/usage/windows', '/api/spend-cap', '/api/schedules',
+  '/api/usage', '/api/usage/windows', '/api/spend-cap', '/api/schedules',
   '/api/schedules/:id/runs', '/api/sessions', '/api/notifications', '/api/templates', '/api/skills', '/api/providers',
 ].map(route);
 
 /** File contents: reviewing what agents changed is part of deciding on it. */
-const TRIAGE_GETS = ['/api/agents/:id/outputs/diff', '/api/teams/:id/members/:member/diff', '/api/factory/items/:id/diff'].map(route);
+const TRIAGE_GETS = ['/api/agents/:id/outputs/diff', '/api/teams/:id/members/:member/diff'].map(route);
 
 /**
  * Deciding and steering what is already running. Approving a tool call or messaging an agent can make it
@@ -35,8 +35,8 @@ const TRIAGE_POSTS = [
   '/api/teams/:id/plan/approve', '/api/contention/notify', '/api/notifications/read', '/api/schedules/:id/enabled',
 ].map(route);
 
-/** Never through the gateway: managing remote access itself, hooks, agent bridges and local CLI callbacks. */
-const NEVER = [/^\/api\/remote(?:\/|$)/, /^\/api\/hooks\//, /^\/api\/cli\//, /^\/api\/audit$/, /^\/hook\//, /^\/agent\//, /^\/team\//, /^\/mcp$/];
+/** Never through the gateway: managing remote access itself, lending this computer to another center, hooks, agent bridges and local CLI callbacks. */
+const NEVER = [/^\/api\/remote(?:\/|$)/, /^\/api\/foundry\/helping\//, /^\/api\/hooks\//, /^\/api\/cli\//, /^\/api\/audit$/, /^\/hook\//, /^\/agent\//, /^\/team\//, /^\/mcp$/];
 
 const hasDotSegment = (path: string): boolean => path.split('/').some((part) => part === '.' || part === '..');
 

@@ -53,6 +53,8 @@ export interface Sandbox {
   /** `onKept` receives login files even when the run fails, because a renewed login must never be lost. */
   runAgent(job: AgentJob, onKept: (files: readonly HomeFile[]) => void): Promise<AgentResult>;
   runChecks(job: CheckJob): Promise<CheckResult[]>;
+  /** How many checks other computers can do at once. */
+  checkRoom?(): number;
   /** Removes whatever a crashed dispatcher left behind, handing back any login files first. */
   recover(keep: readonly string[], onKept: (files: readonly HomeFile[]) => void): Promise<void>;
 }

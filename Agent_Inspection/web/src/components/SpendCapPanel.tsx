@@ -104,7 +104,7 @@ export function SpendCapPanel({ projects, notify }: SpendCapPanelProps) {
     <section className="ops-section workspace-panel spend-cap" aria-labelledby="spend-cap-title">
       <div className="spend-cap-head">
         <h2 id="spend-cap-title">Daily spend cap</h2>
-        <p>Estimates at list price, for today. Over a cap, schedules and factory stages wait, and running agents launched here need your approval for each tool call. You can still launch agents yourself.</p>
+        <p>Estimates at list price, for today. Over a cap, schedules wait, and running agents launched here need your approval for each tool call. You can still launch agents yourself.</p>
       </div>
       {spend.error && <p className="form-error" role="alert">{spend.error}</p>}
       {spend.view && <SpendMeters status={spend.view.status} />}
@@ -127,7 +127,7 @@ export function SpendCapPanel({ projects, notify }: SpendCapPanelProps) {
             <button type="button" className="btn btn-small" onClick={() => update({ projects: [...draft.projects, { key: ++rowKey, project: '', amount: '' }] })}><Icon name="plus" size={14} />Add a project cap</button>
           </fieldset>
           <label className="field">
-            <span>Hold schedules and factory stages when a plan window reaches</span>
+            <span>Hold schedules when a plan window reaches</span>
             <select className="sort-select" value={draft.quotaPausePercent} onChange={(e) => update({ quotaPausePercent: e.target.value })}>
               {QUOTA_CHOICES.map((value) => <option key={value} value={value}>{value ? `${value}% used` : 'Never'}</option>)}
             </select>
@@ -158,7 +158,7 @@ export function SpendBanner({ status, onReview }: SpendBannerProps) {
   if (!worst) return null;
   const affected = over.length + near.length;
   const message = over.length
-    ? `${scopeName(worst)} spent about ${formatUsd(worst.spentUsd)} today, over the ${formatUsd(worst.limitUsd)} cap. Schedules and factory stages are waiting.`
+    ? `${scopeName(worst)} spent about ${formatUsd(worst.spentUsd)} today, over the ${formatUsd(worst.limitUsd)} cap. Schedules are waiting.`
     : `${scopeName(worst)} has used ${formatUsd(worst.spentUsd)} of its ${formatUsd(worst.limitUsd)} cap today.`;
   return (
     <div className={`spend-banner ${over.length ? 'spend-banner-over' : 'spend-banner-near'}`} role="status">

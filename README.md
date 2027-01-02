@@ -60,10 +60,6 @@ Each agent tile has a review panel showing per-turn diffs ranked by risk. Add li
 
 Assign one goal to a team that mixes providers, for example a Claude lead, a Codex builder and a Copilot reviewer. Members share a task board and message channel, each works in its own git worktree and branch, and deliverables collect in an **Outputs** tab. Teams have wake-up budgets and time limits, and nothing is merged until you choose to merge it.
 
-### Software factory
-
-Configure a reusable planner, builder and reviewer pipeline per project, with required checks, approval points and repair limits. Queue scoped requests with acceptance criteria, approve plans, inspect branch diffs and check results, then accept and merge a candidate explicitly.
-
 ### Agent platform
 
 The **Architecture** workspace is for designing, deploying and evaluating purpose-built agents:
@@ -80,7 +76,7 @@ A [hosted deployment](Agent_Inspection/docs/hosted-agent-platform.md) adds OIDC 
 
 - Every agent shows its model, estimated cost and context usage.
 - A runaway guard intervenes on repeated tool calls, error bursts or a per-agent budget, escalating one step at a time.
-- A daily spend cap, per workspace or per project, holds schedules and factory stages when reached.
+- A daily spend cap, per workspace or per project, holds schedules when reached.
 - Waystation warns when two agents edit the same file and can move one of them into its own worktree.
 
 ### Session history
@@ -219,7 +215,6 @@ npm run typecheck
 | Desktop setup, updates and configuration | [docs/desktop.md](Agent_Inspection/docs/desktop.md) |
 | Code review, Obsidian and Notion | [docs/code-review.md](Agent_Inspection/docs/code-review.md) |
 | Git worktrees on the canvas | [docs/git-worktrees.md](Agent_Inspection/docs/git-worktrees.md) |
-| Software factory | [docs/software-factory.md](Agent_Inspection/docs/software-factory.md) |
 | Architecture workspace | [docs/architecture-workspace.md](Agent_Inspection/docs/architecture-workspace.md) |
 | Agent platform, triggers and deployments | [docs/agent-platform.md](Agent_Inspection/docs/agent-platform.md) |
 | Secrets, sandboxes and evaluation | [docs/agent-evaluation.md](Agent_Inspection/docs/agent-evaluation.md) |

@@ -17,7 +17,6 @@ import { channelAgentRoutes, channelRoutes } from './channels.ts';
 import { consoleRoutes } from './consoles.ts';
 import { agentConsoleRoutes } from './agentConsole.ts';
 import { fileRoutes } from './files.ts';
-import { factoryAgentRoutes, factoryRoutes } from './factory.ts';
 import { canvasRoutes } from './canvas.ts';
 import { worktreeRoutes } from './worktrees.ts';
 import { projectFolderRoutes } from './projectFolders.ts';
@@ -38,7 +37,7 @@ export function libraryRoutes(tower: Tower): Route[] {
     ...connectorRoutes(tower),
     ...skillRoutes(tower), ...docRoutes(tower), ...scopeRoutes(tower), ...integrationRoutes(tower), ...notifyRoutes(tower), ...scheduleRoutes(tower),
     ...usageWindowRoutes(tower), ...outputRoutes(tower), ...previewRoutes(tower), ...commandRoutes(tower), ...sessionRoutes(tower), ...discoveryRoutes(tower), ...providerRoutes(tower),
-    ...channelRoutes(tower), ...consoleRoutes(tower), ...agentConsoleRoutes(tower), ...fileRoutes(), ...factoryRoutes(tower), ...canvasRoutes(tower), ...worktreeRoutes(tower), ...projectFolderRoutes(tower), ...agentRunMetricsRoutes(tower), ...architectureRoutes(tower), ...agentPlatformRoutes(tower), ...agentEvaluationRoutes(tower), ...sketchRoutes(tower),
+    ...channelRoutes(tower), ...consoleRoutes(tower), ...agentConsoleRoutes(tower), ...fileRoutes(), ...canvasRoutes(tower), ...worktreeRoutes(tower), ...projectFolderRoutes(tower), ...agentRunMetricsRoutes(tower), ...architectureRoutes(tower), ...agentPlatformRoutes(tower), ...agentEvaluationRoutes(tower), ...sketchRoutes(tower),
     ...overnightRoutes(tower), ...foundryRoutes((kind, subject) => tower.store.audit(kind, subject, {})), ...researchRoutes(tower), ...vaultRoutes(tower),
     ...reviewRoutes(tower), ...knowledgeRoutes(tower),
   ];
@@ -46,5 +45,5 @@ export function libraryRoutes(tower: Tower): Route[] {
 
 /** Agent bridge routes (under /agent/), each authenticating its own per-agent token. */
 export function agentRoutes(tower: Tower): Route[] {
-  return [...notifyAgentRoutes(tower), ...channelAgentRoutes(tower), ...factoryAgentRoutes(tower), ...agentPlatformBridgeRoutes(tower), ...connectorBridgeRoutes(tower)];
+  return [...notifyAgentRoutes(tower), ...channelAgentRoutes(tower), ...agentPlatformBridgeRoutes(tower), ...connectorBridgeRoutes(tower)];
 }

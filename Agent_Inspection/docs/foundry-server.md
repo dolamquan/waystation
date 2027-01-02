@@ -43,7 +43,7 @@ systemctl --user enable --now waystation
 No port is opened on your router. With Tailscale on your other computer, run this and leave it open:
 
 ```sh
-ssh -L 4318:127.0.0.1:4318 <laptop>
+ssh -L 4328:127.0.0.1:4328 <laptop>
 ```
 
 On the laptop, `node daemon/foundry/deploy/address.mjs` prints the address to open in your browser. It contains the access token,
