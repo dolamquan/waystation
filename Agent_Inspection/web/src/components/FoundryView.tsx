@@ -126,11 +126,11 @@ export function FoundryView({ notify }: { readonly notify: (text: string, kind?:
   if (!board) return error
     ? <div className="detail-load-error" role="alert"><p>Couldn’t load Foundry. {error}</p></div>
     : <div className="workspace-loading" role="status"><Icon name="clock" />Loading Foundry…</div>;
-  if (!board.configured) return <PanelEmpty icon="layers" title="Not set up yet"><p>Run <code>npm run foundry -- init</code> in the Waystation folder, then follow <code>docs/foundry.md</code>.</p></PanelEmpty>;
-
   const selected = [...board.tickets, ...(archive.data ?? [])].find((card) => card.id === selectedId);
   const toggle = (id: number) => setSelectedId((current) => (current === id ? undefined : id));
   const close = () => setAdding(undefined);
+  // Starts with the choice: a helper needs no setup, and the center's setup steps are behind its own option.
+  if (!board.configured) return <div className="foundry-view"><ComputersPanel board={board} act={act} onSelect={setSelectedId} /></div>;
   const archiveFinished = () => void act(() => api.archiveFinishedFoundry(), 'Finished work is in the archive. Nothing was deleted.');
   return <div className="foundry-view">
     <FoundryStatus board={board} act={act} onAdd={setAdding} />
@@ -139,7 +139,7 @@ export function FoundryView({ notify }: { readonly notify: (text: string, kind?:
     {adding === 'ticket' && <NewTicket repos={board.repos} act={act} onClose={close} />}
     {adding === 'repo' && <AddRepo act={act} onClose={close} />}
     {adding === 'lessons' && <LessonsPanel repos={board.repos} act={act} onSelect={setSelectedId} onClose={close} />}
-    {adding === 'computers' && <ComputersPanel act={act} onSelect={setSelectedId} onClose={close} />}
+    {adding === 'computers' && <ComputersPanel board={board} act={act} onSelect={setSelectedId} onClose={close} />}
     {adding === 'phone' && <PhonePanel board={board} act={act} onClose={close} />}
     {error && <p role="alert">Couldn’t refresh. Showing the last known state. {error}</p>}
     {board.tickets.length === 0 && !board.hidden

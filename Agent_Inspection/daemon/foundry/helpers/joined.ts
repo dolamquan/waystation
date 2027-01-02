@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { secretsDir } from '../config.ts';
-import { ControlError } from '../control.ts';
+import { ControlError, isStarting, wanted } from '../control.ts';
 import { dispatcherRunning } from '../store.ts';
 import { writeSecret } from './registry.ts';
 import { post, type Post } from './transport.ts';
@@ -58,7 +58,8 @@ export function centerAddress(text: string): string {
 export async function joinCenter(home: string, raw: unknown, send: Post = post): Promise<void> {
   const parsed = joinSchema.safeParse(raw);
   if (!parsed.success) throw new ControlError(parsed.error.issues[0]?.message ?? 'Enter the address and the code.');
-  if (dispatcherRunning(home)) throw new ControlError('Foundry runs on this computer. Stop it first: a computer is either the center or a helper.');
+  // Switched on counts too: it may be starting, or come back by itself after a crash.
+  if (dispatcherRunning(home) || wanted(home) || isStarting(home)) throw new ControlError('Foundry is switched on here. Stop it first: a computer is either the center or a helper.');
   const url = centerAddress(parsed.data.url);
   const answer = await send(`${url}${HELPER_PATH}pair`, { body: Buffer.from(JSON.stringify({ code: parsed.data.code, name: hostname() })) }).catch((error: unknown) => {
     throw new ControlError(`Could not reach the center: ${error instanceof Error ? error.message : String(error)}`);

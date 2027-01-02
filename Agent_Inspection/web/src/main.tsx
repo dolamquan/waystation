@@ -16,6 +16,7 @@ import './consoles.css';
 import './review.css';
 import './usage.css';
 import './foundry.css';
+import './computers.css';
 import './theme.css';
 import './station.css';
 import './shell.css';

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { foundryRoutes } from '../../daemon/api/routes/foundry.ts';
@@ -47,6 +47,11 @@ test('a helper changes when it helps, does not run Foundry itself, and can leave
   const { home, post } = setUp();
   await expect(post('/api/foundry/helping/join', { url: 'http://elsewhere.example', code: 'x' })).rejects.toThrow('https://');
   await expect(post('/api/foundry/helping/settings', { on: false, mode: 'idle' })).rejects.toThrow('not helping');
+  for (const mark of ['keep-running', 'starting']) {
+    writeFileSync(join(home, mark), JSON.stringify({ pid: process.pid, at: Date.now() }));
+    await expect(post('/api/foundry/helping/join', { url: 'https://center.example', code: 'x' })).rejects.toThrow('Stop it first');
+    rmSync(join(home, mark));
+  }
   mkdirSync(join(home, 'secrets'));
   writeFileSync(join(home, 'secrets', 'helping.json'), JSON.stringify({ url: 'https://center', token: 'not-a-real-token', on: true, mode: 'idle' }));
   await post('/api/foundry/helping/settings', { on: false, mode: 'always' });

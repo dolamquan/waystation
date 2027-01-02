@@ -76,7 +76,7 @@ export function clearControlFiles(home: string): void {
 }
 
 /** True from the click until the new process holds the lock or exits. */
-function isStarting(home: string, now = Date.now()): boolean {
+export function isStarting(home: string, now = Date.now()): boolean {
   try {
     const { pid, at } = JSON.parse(readFileSync(startingPath(home), 'utf8')) as { pid: number; at: number };
     if (now - at > START_LIMIT_MS) return false;

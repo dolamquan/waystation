@@ -142,12 +142,13 @@ private key**, and enter the App ID and that key under **I already have a GitHub
 
 ## Several computers
 
-One computer is the **center**: Foundry runs there, and it keeps the tickets, repos and logins. Others can **help** it, and need only
-Waystation, Docker and the container images (`npm run foundry -- images`). Do not start Foundry on a helper.
+Any computer can be the **center**: Foundry runs there, and it keeps the tickets, repos and logins. Others can **help** it, and need only
+Waystation, Docker and the container images (`npm run foundry -- images`). You choose each computer's role
+under **Foundry → Computers** and can change it later. Tickets do not move with it: they stay on the computer where they were made.
 
 1. On the center, turn on **Remote access**, so the helper can reach it over your private network.
-2. On the center: **Foundry → Computers → Add a computer**. It shows a code that works once, for 10 minutes.
-3. On the helper: open its own Waystation, **Foundry → Computers → Let this computer help**, and enter the center's `https://` address and the code.
+2. On the center: **Foundry → Computers → Add a computer**. It shows its address and a code that works once, for 10 minutes.
+3. On the helper: open its own Waystation, **Foundry → Computers → Helper**, and enter that address and code.
 
 A helper takes work only when it is plugged in and nobody has touched it for 10 minutes, or always if you choose so. It uses at most
 half of its processor. When you come back, the current job finishes but no new one starts; **Stop helping now** ends it at once.
